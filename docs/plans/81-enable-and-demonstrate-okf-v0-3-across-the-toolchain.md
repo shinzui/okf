@@ -1,0 +1,113 @@
+---
+id: 81
+slug: enable-and-demonstrate-okf-v0-3-across-the-toolchain
+title: "Enable and demonstrate OKF v0.3 across the toolchain"
+kind: exec-plan
+created_at: 2026-11-21T19:41:59Z
+intention: "intention_01m7zt22mkewhvtr947rn29ezp"
+master_plan: "docs/masterplans/12-support-open-knowledge-format-v0-3.md"
+provenance:
+  created_by:
+    model: "gpt-6.2-astra"
+    harness: "codex-cli"
+    at: 2026-11-21T19:41:59Z
+  revisions:
+    - model: "gpt-6.2-astra"
+      harness: "codex-cli"
+      at: 2026-11-21T20:08:21Z
+      mode: "update"
+      note: "Reconciled v0.3 scope and acceptance cases against the specification and existing compatibility contracts."
+---
+
+# Enable and demonstrate OKF v0.3 across the toolchain
+
+This ExecPlan is a living document. The sections Progress, Surprises & Discoveries,
+Decision Log, and Outcomes & Retrospective must be kept up to date as work proceeds.
+If durable project context changes, update or create ADRs in docs/adr/ in the same change.
+Record friction met while implementing in the friction-log bundle as it occurs (see FRICTION.md).
+
+
+## Purpose / Big Picture
+
+
+Users can declare format 0.3, validate a worked bundle and see exactly what changes when migrating a 0.2 bundle.
+
+
+## Progress
+
+
+- [ ] Recognize the new format and expose compatible profile semantics.
+- [ ] Demonstrate the whole migration with public commands.
+
+
+## Surprises & Discoveries
+
+
+## Decision Log
+
+
+## Outcomes & Retrospective
+
+
+## Context and Orientation
+
+
+Okf.Index.supportedOkfVersion in okf-core/src/Okf/Index.hs is 0.2. Validation.versionGate caps same-major future versions and Okf.Profile checks profile okfVersion separately from requireBundleVersion. docs/profiles/okf-v0-2.dhall and docs/user/okf-v0-2.md encode UTC-only and date-only conventions. The catalog’s authoritative predecessor is mori://shinzui/okf-profiles/profiles/okf-v0-2.
+
+The source is SPEC.md (§13 inventories the changes) in `mori://open-knowledge-format/open-knowledge-format/packages/open-knowledge-format`, upstream snapshot `527e81a`. Resolve the package with Mori. [ADR 7](../adr/7-okf-v0-1-legacy-fallback-policy.md), [ADR 8](../adr/8-derived-not-stored-trust-and-credibility.md), [ADR 10](../adr/10-okf-version-declaration-and-best-effort-reading.md), [ADR 11](../adr/11-growing-the-profile-descriptor-language.md), [ADR 12](../adr/12-frontmatter-path-resolution.md), [ADR 14](../adr/14-okf-records-computations-and-never-runs-them.md).
+
+
+## Plan of Work
+
+
+**Milestone 1. Recognize the new format and expose compatible profile semantics.** Raise the supported format ceiling to 0.3 after behavioral gates pass. Preserve the best-effort rules for future/unparseable versions, the existing legacy timestamp fallback for older and undeclared data, and deliberate strict authoring diagnostics. Recognize superseded_by as a v0.3 core key with version-aware profile collision rules. Keep root metadata out of the concept key set. Extend the descriptor language only where needed to express §5 instant and actor formats alongside existing narrower house rules. Follow ADR 11’s frozen generation decoding and compatibility fixtures for any schema change. Use the shared family readers for reference-profile singleton behavior without relaxing explicit house list/cardinality rules.
+
+**Milestone 2. Demonstrate the whole migration with public commands.** Add a local v0.3 reference descriptor and small example with current verification, replacement, metadata, singleton families, nested extension and computation. Exercise the existing v0.2 descriptor as a compatibility control. Update README, docs/user/format.md, migration guidance, okf-cli/help and capability records with concrete before/after outputs. Describe lower trust after meaningful edits, relative-path precedence, pre-1.0 breaking minor policy and preserving old paths on moves. Keep package release numbering separate. Document any exported Haskell API changes and compatibility adapters in package changelogs.
+
+
+## Concrete Steps
+
+
+From the okf repository root, enter the project shell. Capture the current behavior in the named test suites, implement the milestones, and rerun the tests.
+
+```bash
+nix develop --no-write-lock-file
+cabal test okf-core-test okf-cli-test
+```
+
+
+Exercise the public command against the worked example from the specification package.
+
+```bash
+spec_dir=$(mori path mori://open-knowledge-format/open-knowledge-format/packages/open-knowledge-format | tail -1)
+sample="$spec_dir/bundles/acme_retail"
+work=$(mktemp -d)
+cp -R "$sample" "$work/bundle"
+cabal run exe:okf -- validate "$work/bundle"
+cabal run exe:okf -- index "$work/bundle" --write
+cabal run exe:okf -- graph "$work/bundle"
+cabal run exe:okf -- trust "$work/bundle"
+cabal run exe:okf -- computations "$work/bundle"
+```
+
+Expect nine concepts, preserved Acme Retail metadata, a replacement edge from metrics/gross-margin-legacy, and parseable freshness deadlines. The upstream fixture is input data and the generated indexes belong in the temporary copy.
+
+
+## Validation and Acceptance
+
+
+Run both suites plus public validate, index --write, graph, trust, show and computations on a temporary copy of the v0.3 example. Check metadata survives, old review drops tier, replacement edge appears, malformed staleness is visible, explicit computation wins. Include declared 0.1, 0.2, absent, 0.3, a future minor and an unknown major in regression tests. Exercise a profile with minimum 0.3 against a 0.2 bundle and confirm only profile enforcement fails. Run at least one v0.2 catalog acceptance and rejection against the candidate CLI before passing it to the catalog plan.
+
+
+Check Appendix B against [the existing legacy-format contract](../user/format.md). okf supports the optional timestamp fallback. It has never parsed the optional legacy `# Citations` list. Preserve that body verbatim, keep structured sources authoritative, and document this choice. Use the v0.1 fixture in the legacy tests. In the v0.3 author guide, recommend `x-<producer>-<name>` for extension keys, explain the reserved x- prefix, and show a typed concept and an asset under references/. Cover the §12 versioning distinction before and after 1.0. Treat §12.2’s future runtime protocol, caches, typed links and other deferred items as future work. Record a passing test or a documented compatibility decision for every format row in the coverage table in [MasterPlan 12](../masterplans/12-support-open-knowledge-format-v0-3.md) before handing the candidate CLI to the catalog work. The catalog row is accepted by its owning child after this handoff.
+
+## Idempotence and Recovery
+
+
+Run writer and migration examples on temporary bundle copies. Compare the second run with the first. On failure retain the input, command, exit status and diagnostic, fix the owning layer and repeat the same case.
+
+
+## Interfaces and Dependencies
+
+
+Start after completion of [docs/plans/77-preserve-okf-root-index-metadata-during-regeneration.md](77-preserve-okf-root-index-metadata-during-regeneration.md), [docs/plans/78-resolve-okf-references-and-build-the-v0-3-bundle-graph.md](78-resolve-okf-references-and-build-the-v0-3-bundle-graph.md), [docs/plans/79-derive-current-verification-freshness-and-lifecycle-for-okf-v0-3.md](79-derive-current-verification-freshness-and-lifecycle-for-okf-v0-3.md), [docs/plans/80-locate-and-inspect-okf-v0-3-computation-contracts.md](80-locate-and-inspect-okf-v0-3-computation-contracts.md). Own the supported-version ceiling, profile compiler and schema ABI (the public descriptor shape), local reference example, CLI guide and cross-feature regression. Export a runnable candidate binary via cabal list-bin exe:okf for the authoritative catalog. A tagged release or pin refresh is a separate publication action.
