@@ -16,6 +16,11 @@ provenance:
       at: 2026-11-21T20:08:21Z
       mode: "update"
       note: "Reconciled v0.3 scope and acceptance cases against the specification and existing compatibility contracts."
+    - model: "gpt-6.2-astra"
+      harness: "codex-cli"
+      at: 2026-11-21T20:11:04Z
+      mode: "update"
+      note: "Added the Seihou bundle migration deliverable and its catalog handoff."
 ---
 
 # Support Open Knowledge Format v0.3
@@ -27,7 +32,7 @@ If durable project context changes, update or create ADRs in docs/adr/ in the sa
 
 ## Vision & Scope
 
-Adopt the Open Knowledge Format v0.3 reading and writing rules in okf-core and okf-cli and make them usable from the authoritative Dhall profile catalog. A reader should be able to graph a mixed Markdown bundle, identify which reviews still cover its content, locate a sanctioned computation, and regenerate indexes without erasing metadata. Package versions and format versions have independent meanings. At okf revision e0dd9e3 both packages are 0.13.0.0 and Okf.Index.supportedOkfVersion is 0.2.
+Adopt the Open Knowledge Format v0.3 reading and writing rules in okf-core and okf-cli and make them usable from the authoritative Dhall profile catalog. A maintainer can migrate existing bundles through a catalog-provided Seihou blueprint. A reader should be able to graph a mixed Markdown bundle, identify which reviews still cover its content, locate a sanctioned computation, and regenerate indexes without erasing metadata. Package versions and format versions have independent meanings. At okf revision e0dd9e3 both packages are 0.13.0.0 and Okf.Index.supportedOkfVersion is 0.2.
 
 The source is SPEC.md (§13 inventories the changes) in `mori://open-knowledge-format/open-knowledge-format/packages/open-knowledge-format`, upstream snapshot `527e81a`. Resolve the package with Mori. The evidence bundle is bundles/acme_retail within that same package. The run protocol in §10.5 is informative. Executing code, recording run receipts and defining an attester ABI remain outside this initiative. Publication of packages, tags and changes to consuming repositories has a separate release lifecycle.
 
@@ -35,7 +40,7 @@ The source is SPEC.md (§13 inventories the changes) in `mori://open-knowledge-f
 
 Section 13.1 lists two breaking reader changes. Plan 78 owns directory-relative field resolution and the optional root retry for older bundles. Plan 79 owns the time boundary that can lower a concept’s tier after a meaningful edit. A bundle declaration controls path compatibility. Trust calculations use current evidence even on old bundles.
 
-Section 13.3 adds three capabilities. Plan 76 owns the extension-key contract throughout the document. Plan 77 owns root title, description, license and preservation on rewrite. Plan 79 owns lifecycle use of superseded_by, while 78 owns the graph edge. Of the §13.2 clarifications, 76 owns file membership, YAML, Markdown dialect, optional-family shapes and reserved-file conformance; 78 owns reference syntax, containment during resolution and directed relationships; 79 owns timestamps, actors, status and freshness; 80 owns parameter requirements and computation location. Plan 81 integrates the version policy, author guidance and CLI behavior. Plan 82 exercises the distinct descriptor contract in the authoritative catalog.
+Section 13.3 adds three capabilities. Plan 76 owns the extension-key contract throughout the document. Plan 77 owns root title, description, license and preservation on rewrite. Plan 79 owns lifecycle use of superseded_by, while 78 owns the graph edge. Of the §13.2 clarifications, 76 owns file membership, YAML, Markdown dialect, optional-family shapes and reserved-file conformance; 78 owns reference syntax, containment during resolution and directed relationships; 79 owns timestamps, actors, status and freshness; 80 owns parameter requirements and computation location. Plan 81 integrates the version policy, author guidance and CLI behavior. Plan 82 exercises the distinct descriptor contract in the authoritative catalog. Plan 83 delivers the Seihou migration workflow for existing consumer bundles.
 
 The implementation already preserves arbitrary keys in its raw mapping, accepts singleton verified and scalar tags, scans computations by type, and reports unknown status strings. Each child extends these behaviors through the writers, validation and CLI callers that can otherwise disagree with the reader. Local decisions guiding the work are [ADR 7](../adr/7-okf-v0-1-legacy-fallback-policy.md), [ADR 8](../adr/8-derived-not-stored-trust-and-credibility.md), [ADR 9](../adr/9-one-markdown-parse-configuration-and-source-scanned-authoring-checks.md), [ADR 10](../adr/10-okf-version-declaration-and-best-effort-reading.md), [ADR 11](../adr/11-growing-the-profile-descriptor-language.md), [ADR 12](../adr/12-frontmatter-path-resolution.md), [ADR 13](../adr/13-the-references-convention-and-non-markdown-files.md), [ADR 14](../adr/14-okf-records-computations-and-never-runs-them.md), [ADR 15](../adr/15-querying-a-bundle-and-where-filter-semantics-live.md). They cover historical compatibility, derived facts, Markdown inspection, version gating, descriptor evolution, paths, assets, offline computation inspection and query ownership.
 
@@ -55,6 +60,7 @@ Use these cases to check the scope of implementation. Child plans own the detail
 | §§10–10.6, 11.2 | 80 | Type-based discovery, required contract members and file-first selection work through the CLI. Runtime verdicts and parameter-only execution are documented for consumers. |
 | §§11–13, Appendix B | 81 | Permissive conformance, strict authoring and explicit profile enforcement have distinct acceptance cases. Test old, current and future declarations and document optional fallback choices. |
 | Catalog integration | 82 | Candidate CLI passes old pinned profiles and v0.3 fixtures, including distinct house and format replacement fields. |
+| Consumer migration | 83 | A receipt-free consumer and a consumer with an applicable blueprint upgrade edge can migrate a v0.2 bundle and repeat the migration without file drift. |
 
 ## Exec-Plan Registry
 
@@ -67,10 +73,11 @@ Use these cases to check the scope of implementation. Child plans own the detail
 | 80 | Locate and inspect OKF v0.3 computation contracts | [docs/plans/80-locate-and-inspect-okf-v0-3-computation-contracts.md](../plans/80-locate-and-inspect-okf-v0-3-computation-contracts.md) | 78 | Not Started |
 | 81 | Enable and demonstrate OKF v0.3 across the toolchain | [docs/plans/81-enable-and-demonstrate-okf-v0-3-across-the-toolchain.md](../plans/81-enable-and-demonstrate-okf-v0-3-across-the-toolchain.md) | 77, 78, 79, 80 | Not Started |
 | 82 | Support OKF v0.3 in the authoritative profile catalog | [docs/plans/82-support-okf-v0-3-in-the-authoritative-profile-catalog.md](../plans/82-support-okf-v0-3-in-the-authoritative-profile-catalog.md) | 81 | Not Started |
+| 83 | Migrate existing bundles to OKF v0.3 with Seihou blueprints | [docs/plans/83-migrate-existing-bundles-to-okf-v0-3-with-seihou-blueprints.md](../plans/83-migrate-existing-bundles-to-okf-v0-3-with-seihou-blueprints.md) | 82 | Not Started |
 
 ## Dependency Graph
 
-Start with 76. Its bounded traversal and source-preserving frontmatter support are shared by 77 and 78. The timestamp and actor work in 79 can proceed alongside both. Milestone 2 of 79 additionally requires completed 78 for replacement traversal. Plan 80 starts once 78 supplies the resolver. After 77–80 pass, 81 can enable the format ceiling and produce a candidate CLI. Plan 82 consumes that binary to test the catalog with its existing pinned descriptors and its new exports. These are hard prerequisites. Other ordering is discretionary.
+Start with 76. Its bounded traversal and source-preserving frontmatter support are shared by 77 and 78. The timestamp and actor work in 79 can proceed alongside both. Milestone 2 of 79 additionally requires completed 78 for replacement traversal. Plan 80 starts once 78 supplies the resolver. After 77–80 pass, 81 can enable the format ceiling and produce a candidate CLI. Plan 82 consumes that binary to test the catalog with its existing pinned descriptors and its new exports. Plan 83 consumes the tested v0.3 catalog exports and profile migration decisions from 82 to package and exercise the migration instructions. These are hard prerequisites. Other ordering is discretionary.
 
 ## Integration Points
 
@@ -78,11 +85,13 @@ Plan 76 owns document classification, retained source and inventory membership i
 
 Plan 81 owns shared profile interpreter behavior, backwards decoding, local guidance and the binary handoff. Plan 82 owns the catalog descriptor exports and corpus validation. Compare the local reference descriptor and catalog v0.3 descriptor on the same set of valid and invalid inputs. mori://shinzui/okf-profiles/profiles/okf-v0-2 is already published. The catalog places shared families in one module, preserves house status vocabularies, and distinguishes independent reviews from format verification. Carry those constraints into the migration (mori://shinzui/okf-profiles/okf/adrs/concepts/ADR-1, mori://shinzui/okf-profiles/okf/adrs/concepts/ADR-2, mori://shinzui/okf-profiles/okf/adrs/concepts/ADR-3, mori://shinzui/okf-profiles/okf/adrs/concepts/ADR-4, mori://shinzui/okf-profiles/okf/adrs/concepts/ADR-5). Explicit closed-field policies are house rules. Preserve their existing enforcement while the generic consumer accepts extensions at every depth. No bulk relabeling of catalog profiles follows from raising the core ceiling.
 
+Plan 82 supplies profile pins, compatible house vocabularies and fixture contracts. Plan 83 owns the standalone Seihou blueprint, applicable adoption-blueprint edges and consumer migration tests. Both entry points use the same bundle migration guidance. Blueprint release windows follow [catalog ADR 7](mori://shinzui/okf-profiles/okf/adrs/concepts/ADR-7).
+
 As implementation changes the decisions, revise the local ADRs about legacy fallback, trust, versioning, paths and assets. Record the treatment of unknown generation times, root-header preservation and profile compatibility where those decisions will govern future changes. The catalog records its own durable migration choices.
 
 ## Progress
 
-Planning complete. Plan 76 is ready. The final gates are a real v0.3 bundle read/write round trip and catalog validation with the candidate CLI.
+Planning complete. Plan 76 is ready. The final gates are a real v0.3 bundle read/write round trip, catalog validation with the candidate CLI, and a migration of a disposable consumer checkout that is clean on a second run.
 
 ## Surprises & Discoveries
 
@@ -93,5 +102,7 @@ On the supplied Acme Retail bundle, okf v0.13.0.0 (e0dd9e3) prints `OK: 9 concep
 2026-11-21. Advertise v0.3 after the reader, writer and CLI behaviors pass. Keep the authoritative catalog a separate deliverable because its frozen imports and domain-specific vocabularies have downstream consumers and a separate release process.
 
 2026-11-21. Coverage audit added explicit cases for reserved files, optional legacy behavior, timestamp boundaries and house replacement handles. The seven work streams and their dependencies still apply.
+
+2026-11-21. Added Plan 83 as an independently testable consumer migration deliverable. A catalog profile can describe a valid v0.3 bundle while an existing v0.2 bundle still needs path repairs and an explicit version transition.
 
 ## Outcomes & Retrospective

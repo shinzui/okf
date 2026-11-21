@@ -17,6 +17,11 @@ provenance:
       at: 2026-11-21T20:08:21Z
       mode: "update"
       note: "Reconciled v0.3 scope and acceptance cases against the specification and existing compatibility contracts."
+    - model: "gpt-6.2-astra"
+      harness: "codex-cli"
+      at: 2026-11-21T20:11:04Z
+      mode: "update"
+      note: "Added the Seihou bundle migration deliverable and its catalog handoff."
 ---
 
 # Support OKF v0.3 in the authoritative profile catalog
@@ -107,4 +112,4 @@ Run writer and migration examples on temporary bundle copies. Compare the second
 ## Interfaces and Dependencies
 
 
-Start after completion of [docs/plans/81-enable-and-demonstrate-okf-v0-3-across-the-toolchain.md](81-enable-and-demonstrate-okf-v0-3-across-the-toolchain.md). Requires a candidate binary supporting the schema and the v0.3 format. The catalog owns reusable descriptor definitions, exported profile keys, fixture matrix and profile documentation. The okf repo owns interpreter behavior and its generated offline snapshot. Resolve profile and ADR handles with Mori. No migration of unrelated consumer bundles is needed.
+Start after completion of [docs/plans/81-enable-and-demonstrate-okf-v0-3-across-the-toolchain.md](81-enable-and-demonstrate-okf-v0-3-across-the-toolchain.md). Requires a candidate binary supporting the schema and the v0.3 format. The catalog owns reusable descriptor definitions, exported profile keys, fixture matrix and profile documentation. The okf repo owns interpreter behavior and its generated offline snapshot. Resolve profile and ADR handles with Mori. Hand off the tested catalog exports, compatible pins or local candidate sources, per-profile migration decisions and fixture validation commands to [Plan 83](83-migrate-existing-bundles-to-okf-v0-3-with-seihou-blueprints.md). That plan owns consumer migration prompts and applicable adoption-blueprint upgrade edges.
