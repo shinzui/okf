@@ -5769,7 +5769,7 @@ testV03ProfileRules = do
     (compileProfile (spec "0.3" [replacement]))
   compiled <- firstShow (compileProfile (spec "0.3" [timestamp, actor]))
   for_ [Null, String "", Aeson.toJSON ([] :: [Text]), String "2027-01-01", String "2027-01-01T09:00:00+05:30"] $ \deadline -> do
-    concept <- profileConcept "new" [("stale_after", deadline), ("author", String "service:registry/retail")] ""
+    concept <- profileConcept "new" [("type", String "Note"), ("stale_after", deadline), ("author", String "service:registry/retail")] ""
     assertEqual [] (validateProfile PermissiveConformance compiled [concept])
 
 -- | The check okf deliberately does /not/ perform, asserted so it is not added
