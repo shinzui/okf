@@ -14,6 +14,7 @@ module Okf.Document
     hasFrontmatterFence,
     coreFrontmatterFields,
     fieldsIntroducedInV02,
+    fieldsIntroducedInV03,
     fieldsSupersededInV02,
     parseDocument,
     serializeDocument,
@@ -889,6 +890,7 @@ coreFrontmatterFieldOrder =
     "resource",
     "tags",
     "status",
+    "superseded_by",
     "runtime",
     "parameters",
     "computation",
@@ -949,6 +951,10 @@ fieldsIntroducedInV02 =
     "executor",
     "attester"
   ]
+
+-- | Concept-level names first standardized by OKF v0.3.
+fieldsIntroducedInV03 :: Set Text
+fieldsIntroducedInV03 = Set.singleton "superseded_by"
 
 -- | Concept-level frontmatter keys OKF v0.2 superseded (specification §13.1).
 -- @timestamp@ is superseded by @generated.at@. okf still /reads/ it, per

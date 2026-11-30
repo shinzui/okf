@@ -1,10 +1,10 @@
 ---
 title: "Attested computation contract inspection"
 type: Capability
-description: "Read and validate OKF v0.2 Attested Computation contracts, locate their sanctioned code, and report runtime, parameters, executor, receipt, and attester declarations without executing them."
+description: "Read and validate OKF v0.3 Attested Computation contracts, locate their sanctioned code, and report runtime, parameters, executor, receipt, and attester declarations without executing them."
 generated:
-  by: codex/gpt-5
-  at: "2026-09-13T14:55:27Z"
+  by: codex-cli/gpt-6.2-sol
+  at: "2026-11-30T22:39:33Z"
 capabilityId: CAP-14
 provider: mori://shinzui/okf
 status: shipped
@@ -41,7 +41,8 @@ strict diagnostics for missing runtime or zero, duplicate, and conflicting code
 sources.
 
 The CLI lists every contract without hiding absent pieces and can print the
-sanctioned computation itself, reading a referenced file where necessary.
+sanctioned computation itself. A declared file takes precedence over a fence.
+The report identifies structural eligibility and the parts missing from a definition.
 
 ## Limits
 

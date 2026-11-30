@@ -7,28 +7,19 @@ bundles: directory trees of Markdown concept documents with YAML frontmatter.
 It treats plain files as a knowledge substrate that humans can read and static
 tools can validate, index, and traverse.
 
-This implementation tracks Google's
-[Open Knowledge Format v0.2 specification](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md).
-Local bundle commands do not require Mori, Mina, an LLM, or network access.
-Remote profile imports and Kit refreshes use the network; agent sessions require
-the selected provider’s CLI.
-Integration documentation exists for Mori and Mina, but those workflows are
-thin layers over the reusable `okf-core` library.
+This implementation supports Open Knowledge Format 0.3. Local bundle commands
+work offline. Remote profile imports and Kit refreshes use the network, and
+agent sessions use the selected provider’s CLI.
 
-Version 0.2 assumes a corpus written and maintained by agents rather than
-authored once by people, and adds the frontmatter a reader needs in order to
-judge machine-written knowledge: **provenance** (`sources`, with per-source
-credibility signals, and `usage_window`), **trust** (`generated`, `verified`),
-and **lifecycle** (`status`, `stale_after`). Every one of them is optional —
-`type` is still the only key a concept must have — and v0.1 bundles remain
-readable, with `timestamp` read whenever `generated` is absent. A bundle may
-declare which dialect it targets with `okf_version: "0.2"` in its root
-`index.md`. See [docs/user/format.md](./docs/user/format.md) for the field set,
-[docs/user/okf-v0-2.md](./docs/user/okf-v0-2.md) for how to adopt those fields
-and gate on them, and
-[docs/adr/7-okf-v0-1-legacy-fallback-policy.md](./docs/adr/7-okf-v0-1-legacy-fallback-policy.md)
-for what okf does with a v0.1 bundle.
+A typed Markdown document can record provenance, independent verification,
+lifecycle and a sanctioned computation. Bundles can mix concepts, ordinary
+Markdown and assets. Declare the bundle format with `okf_version: "0.3"` in
+the root index. Readers still support older bundles, including the optional
+v0.1 timestamp fallback.
 
+Try the [worked bundle](./examples/okf-v0-3), see the
+[v0.3 migration guide](./docs/user/okf-v0-3.md) for the path and trust changes,
+or look up fields in the [format reference](./docs/user/format.md).
 
 ## Packages
 
@@ -369,14 +360,14 @@ still reads when `generated` is absent. The other v0.2 families — `verified`,
 Reserved files such as `index.md` and `log.md` are not treated as concept
 documents; the one exception is that a bundle-root `index.md` may carry an
 `okf_version` declaration in frontmatter. Markdown links to other `.md` concepts
-become graph edges when the target exists in the bundle; dangling references are
-reported by `validate`. `log.md` files use a level-1 title, `## YYYY-MM-DD` date
+and supported path fields become graph edges when the target is a concept.
+`validate --strict` checks dangling references. `log.md` files use a level-1 title, `## YYYY-MM-DD` date
 groups, and bullet entries. They provide optional update history for a directory
 scope, and the CLI can preview them, append entries, and compare concept
 generated dates against the nearest enclosing log.
 
 See [docs/user/format.md](./docs/user/format.md) for this implementation's
-format reference, [Google's OKF specification](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md)
+format reference, [the OKF specification](mori://open-knowledge-format/open-knowledge-format/packages/open-knowledge-format)
 for the upstream format, and [docs/user/authoring.md](./docs/user/authoring.md)
 for producer APIs.
 

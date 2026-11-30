@@ -1,10 +1,10 @@
 ---
 title: "Typed concept-link graph extraction"
 type: Capability
-description: "Turn Markdown links between bundle concepts into deterministic typed nodes and directed edges, with stable JSON for downstream graph consumers."
+description: "Turn Markdown links and metadata paths between bundle concepts into deterministic typed nodes and directed edges, with stable JSON for downstream graph consumers."
 generated:
-  by: codex/gpt-5
-  at: "2026-09-13T14:55:27Z"
+  by: codex-cli/gpt-6.2-sol
+  at: "2026-11-30T22:39:33Z"
 capabilityId: CAP-6
 provider: mori://shinzui/okf
 status: shipped
@@ -30,7 +30,7 @@ evidence:
 
 # Typed concept-link graph extraction
 
-The graph builder parses Markdown bodies with the same CommonMark options as
+The graph builder resolves metadata paths along with body links. It parses Markdown bodies with the same CommonMark options as
 the rest of okf, resolves relative and bundle-absolute `.md` targets, and emits
 sorted nodes and deduplicated edges. Nodes carry the concept ID, display label,
 type, description, resource, and tags; the CLI serializes the presentation-free

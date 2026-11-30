@@ -8,9 +8,8 @@ them, then exits non-zero if anything is wrong.
 
 PERMISSIVE VS STRICT
 
-  Default (permissive) validation requires each concept to have a non-empty
-  type frontmatter field, and checks that values it can read have the right
-  shape -- that tags is a list of strings, for instance.
+  Default validation accepts typed concepts, skips untyped Markdown with an
+  advisory, and tolerates broken links. Invalid YAML still fails validation.
 
   --strict additionally requires the recommended authoring fields:
 
@@ -18,14 +17,14 @@ PERMISSIVE VS STRICT
     description
     generated       (or the superseded v0.1 timestamp it falls back to)
 
-  and reports authoring problems in the optional OKF v0.2 families a document
+  and reports authoring problems in the optional OKF families a document
   has actually used:
 
     generated must carry a by actor
     a sources entry is missing its resource
     two sources entries share an id
     a body footnote label names no sources entry, or the reverse
-    a superseded v0.1 field in a bundle that declares okf_version 0.2
+    a superseded v0.1 field in a bundle that declares okf_version 0.2 or higher
     a path in a frontmatter value names a file the bundle does not hold
 
   and, for a concept whose type is exactly "Attested Computation":
@@ -39,28 +38,15 @@ PERMISSIVE VS STRICT
 
 REFERENTIAL INTEGRITY
 
-  Validation also checks the whole bundle, not just single files:
+  Both modes diagnose duplicate concept IDs and malformed log date groups.
 
-    - A Markdown link to another .md concept that does not exist in the
-      bundle is a dangling reference and fails validation.
-    - Duplicate concept IDs are reported.
-    - Present log.md files must use valid YYYY-MM-DD headings and non-empty
-      date groups.
-    - External URLs and non-.md links are not checked.
+  Strict validation checks broken body links and unresolved path fields
+  including resource, superseded_by, computation, executor.resource and
+  attester.resource. Source scopes can be descriptive text.
 
-  These checks run in both permissive and strict modes.
-
-  A path held in a frontmatter value -- resource, computation,
-  executor.resource, attester.resource -- is resolved too, but only under
-  --strict, and only the top-level resource plus the three attested
-  computation fields. A sources entry's resource is deliberately not
-  path-checked: it names either a followable artifact or a scope descriptor
-  such as "all queries in project X", so treating it as a path would report
-  correct bundles as broken.
-
-  A relative path resolves against the concept's own directory. A path that
-  fails to resolve but would have resolved from the bundle root says so, and
-  names the leading-slash spelling to write instead.
+  Bare paths resolve against the concept's directory. An older bundle or one
+  without a declaration can retry a path field at the root. A v0.3 path field
+  explicitly starts at the root when it has a leading slash.
 
 LOG ADVISORIES
 
@@ -78,39 +64,28 @@ LOG ADVISORIES
 
 CONFORMANCE VS AUTHORING CHECKS
 
-  OKF conformance itself is permissive. It requires only parseable frontmatter
-  with a non-empty type field, and it tells consumers to TOLERATE broken links
-  (a link to a not-yet-written concept is not malformed) and NOT to reject a
-  bundle for a missing optional field or an unrecognized type value.
+  Only a nonempty type is required for a concept. Optional fields, unknown
+  types and extension keys are compatible with core conformance.
 
-  That is why every check on an optional v0.2 family lives under --strict,
-  including the ones the specification marks REQUIRED "for this type". Marking
-  runtime REQUIRED for an Attested Computation binds the producer; it does not
-  license a consumer to refuse the bundle. okf validate is an authoring-time
-  linter, so it goes further than conformance on purpose -- treat these as
-  authoring aids, not as a gate on what consumers will accept.
-
-  A team that wants any of them enforced writes a house profile, which okf
-  can then check and, with --profile-enforce, fail on. See
-  "okf help profiles".
+  An explicitly selected profile can apply additional rules. An untyped
+  Markdown record carrying the profile's document ID is checked when that
+  profile requires type. Profile diagnostics are advisory until
+  --profile-enforce is supplied. See "okf help profiles".
 
 VERSION DECLARATION
 
   A bundle may declare its format version in its root index.md frontmatter:
 
-    okf_version: "0.2"
+    okf_version: "0.3"
 
-  An undeclared bundle is read with v0.1 fallbacks and is never penalized for
-  it. Declaring 0.2 is an opt-in to the stricter reading: after that, a
-  superseded v0.1 field such as timestamp is reported under --strict, because
-  a bundle that says it targets v0.2 is describing an authoring mistake rather
-  than exercising a compatibility path.
+  Older and undeclared bundles remain readable. Strict mode diagnoses legacy
+  fields superseded by the declared version and warns on unknown versions.
 
 OUTPUT
 
   A valid bundle prints a concept count and exits 0:
 
-    OK: 4 concepts (okf_version 0.2)
+    OK: 3 concepts (okf_version 0.3)
 
   An invalid bundle prints deterministic errors to stderr and exits non-zero,
   for example:

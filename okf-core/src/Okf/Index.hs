@@ -80,7 +80,7 @@ frontmatterReferenceContext declaration =
 -- @Okf.Validation.versionGate@, which is the one place that decides what a
 -- declared version implies.
 supportedOkfVersion :: OkfVersion
-supportedOkfVersion = OkfVersion {okfVersionMajor = 0, okfVersionMinor = 2}
+supportedOkfVersion = OkfVersion {okfVersionMajor = 0, okfVersionMinor = 3}
 
 -- | Render a version back to its @\<major\>.\<minor\>@ text form.
 renderOkfVersion :: OkfVersion -> Text

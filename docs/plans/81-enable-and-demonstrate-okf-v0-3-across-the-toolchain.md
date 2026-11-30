@@ -22,6 +22,11 @@ provenance:
       at: 2026-11-30T21:33:31Z
       mode: "update"
       note: "Added the catalog missing-type compatibility check, schema handoff and targeted Acme variants."
+    - model: "gpt-6.2-sol"
+      harness: "codex-cli"
+      at: 2026-11-30T22:33:31Z
+      mode: "implement"
+      note: "Enabled v0.3 with frozen profile compatibility and demonstrated public CLI behavior."
   reviews:
     - model: "gpt-6.2-astra"
       harness: "codex-cli"
@@ -47,17 +52,57 @@ Users can declare format 0.3, validate a worked bundle and see exactly what chan
 ## Progress
 
 
-- [ ] Recognize the new format and expose compatible profile semantics.
-- [ ] Demonstrate the whole migration with public commands.
+- [x] (2026-11-30) Recognized 0.3, preserved frozen descriptor shapes, and retained house missing-type checks.
+- [x] (2026-11-30) Validated the worked example and Acme integration, including the constructed historical review, malformed deadline and file-first source.
 
 
 ## Surprises & Discoveries
 
+The upstream sample already has a body link to the current gross-margin metric.
+The Plan 78 variant removed that link and confirmed the same replacement edge.
+The Acme revenue computation has an inline source, so a separate variant added
+a different declared file to prove source precedence.
+
 
 ## Decision Log
 
+2026-11-30. Use separate `OkfTimestamp` and `OkfActor` descriptor formats.
+Keep narrower house predicates and their old union available through the
+frozen decoder. The reference profile leaves its bundle minimum unset.
+
 
 ## Outcomes & Retrospective
+
+- §§2–4, 11.1. Plan 76's inventory and YAML cases passed. Acme counted nine
+  concepts with ordinary Markdown present. The catalog Bug Report script
+  passed, and plain validation of its missing-type case counted zero concepts.
+  Explicit enforcement produced `missing profile-required field: type`.
+- §§4–4.2, 11.2, 13.3. Plan 76 passed exact delimiters, scalar types,
+  extension round trips, GFM and singleton normalization. The worked v0.3
+  profile accepted date-only and offset timestamps, singleton source,
+  verification and parameter data, and a nested review extension.
+- §§5, 7, 13.1, 13.3. Plan 79 passed the actor, instant and lifecycle cases.
+  Acme showed readable UTC deadlines. Moving the only human review before
+  generation gave `unverified` and a historical entry. An invalid deadline
+  appeared as `unparseable stale_after whenever`.
+- §§6, 12.1, 13.1. Plan 78 passed path anchoring and percent-encoding cases.
+  Its Acme variant produced the replacement edge from metadata alone.
+- §§8–9, 13.3. Plans 76 and 77 passed reserved-file, empty-index and repeat
+  writer tests. Both the worked example and Acme preserved their root headers.
+  The worked example passed strict validation with log enforcement.
+- §§10–10.6, 11.2. Plan 80 covered the contract and runtime boundary.
+  `show --computation` printed Acme's declared SQL file even with its original
+  inline fence still present. The computation list named the same file.
+- §§11–13 and Appendix B. The version-gate tests cover declared 0.1, 0.2,
+  0.3, future minor and unknown major, as well as no declaration. The local
+  v0.2 profile accepted all 22 DDD concepts. A test profile requiring 0.3
+  against a 0.2 copy warned by default and failed when enforced. The legacy
+  timestamp fallback remains readable, and Citations stays in the body.
+
+The candidate comes from `cabal build exe:okf` and `cabal list-bin exe:okf`.
+The handoff includes the schema in `okf-core/dhall/package.dhall`, the frozen
+fixture in `okf-core/test/fixtures/profiles/pre-v0-3-formats.dhall`, and the
+worked command sequence in [Using OKF v0.3](../user/okf-v0-3.md).
 
 
 ## Context and Orientation

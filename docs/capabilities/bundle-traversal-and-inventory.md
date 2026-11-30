@@ -1,10 +1,10 @@
 ---
 title: "Deterministic bundle traversal and file inventory"
 type: Capability
-description: "Walk a directory tree into sorted typed concepts and independently inventory every supporting file without treating reserved indexes and logs as concepts."
+description: "Walk a directory tree into sorted typed concepts and independently inventory every supporting file while skipping reserved indexes, logs and untyped Markdown."
 generated:
-  by: codex/gpt-5
-  at: "2026-09-13T14:55:27Z"
+  by: codex-cli/gpt-6.2-sol
+  at: "2026-11-30T22:39:33Z"
 capabilityId: CAP-3
 provider: mori://shinzui/okf
 status: shipped
@@ -30,7 +30,7 @@ evidence:
 
 # Deterministic bundle traversal and file inventory
 
-`walkBundle` recursively parses non-reserved Markdown files and returns concepts
+`walkBundle` recursively parses non-reserved Markdown files and returns typed concepts
 sorted by canonical ID. `walkLogs` reads the reserved `log.md` files separately,
 and `walkBundleInventory` records every regular file so validation can resolve
 paths to scripts, queries, images, or other non-concepts without retaining an

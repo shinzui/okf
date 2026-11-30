@@ -1,5 +1,8 @@
 # Using OKF v0.2
 
+For current reader behavior and the transition from 0.2, see
+[Using OKF v0.3](okf-v0-3.md).
+
 [OKF Bundle Format](format.md) is the field reference: what each v0.2 key means,
 which shapes it accepts, and what okf does with a malformed one. This guide is
 about the decisions the reference deliberately leaves to you — which fields to

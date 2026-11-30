@@ -2,6 +2,9 @@
 
 ## 2026-11-30
 
+* **Update**: Record OKF v0.3 version and profile compatibility decisions in ADR-7, ADR-10 and ADR-11.
+
+
 * **Update**: ADR-14 records file-first computation inspection and the eligibility boundary.
 
 

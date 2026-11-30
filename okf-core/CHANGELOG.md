@@ -7,6 +7,28 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Added
+
+- Read OKF 0.3 bundles with untyped Markdown, nested extensions and root metadata.
+  `walkBundleDocuments` exposes skipped records and the bounded file inventory.
+- Resolve body and metadata references with `buildGraphWith` and
+  `validateProfileAgainstInventory`. Older entry points retain their default
+  reference context.
+- `summarizeVerification` distinguishes current and historical reviews.
+  `stalenessAt` accepts an instant, and `staleness` remains the date adapter.
+- `Okf.Lifecycle` resolves replacement chains and `Okf.Computation` locates
+  the sanctioned file or fence without executing it.
+- `OkfTimestamp` and `OkfActor` formats add v0.3 semantics while the frozen
+  pre-v0.3 decoder preserves existing profile contracts.
+
+### Changed
+
+- `Actor`, `Staleness`, `FieldFormat`, and diagnostic sums have additional
+  constructors. `SuiteBundle` carries the retained untyped records.
+- Bundle rewrites preserve the root YAML header. The scanner excludes hidden
+  entries and descendant symlinks.
+
+
 ## [0.13.0.0] - 2026-11-08
 
 ### Added

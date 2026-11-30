@@ -36,7 +36,7 @@ series, and consumers should still read them before upgrading.
 | [CAP-10](interactive-agent-assistance.md) | Configurable interactive agent assistance | 0.1.2.0 | `okf-cli` |
 | [CAP-11](stable-profile-document-ids.md) | Stable profile-declared document IDs | 0.2.0.0 | `okf-core`, `okf-cli` |
 | [CAP-12](profile-source-discovery.md) | Profile registries and local descriptor discovery | 0.3.0.0 | `okf-core`, `okf-cli` |
-| [CAP-13](provenance-trust-and-lifecycle.md) | OKF v0.2 provenance, trust, and lifecycle readings | 0.5.0.0 | `okf-core`, `okf-cli` |
+| [CAP-13](provenance-trust-and-lifecycle.md) | OKF v0.3 provenance, trust, and lifecycle readings | 0.5.0.0 | `okf-core`, `okf-cli` |
 | [CAP-14](attested-computation-contracts.md) | Attested computation contract inspection | 0.5.0.0 | `okf-core`, `okf-cli` |
 | [CAP-15](self-documenting-profiles.md) | Deterministic self-documenting profile bundles | 0.5.0.0 | `okf-core`, `okf-cli` |
 | [CAP-16](frontmatter-concept-querying.md) | Frontmatter-aware concept querying and JSON export | 0.6.0.0 | `okf-core`, `okf-cli` |

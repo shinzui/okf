@@ -3,8 +3,8 @@ title: "Deterministic progressive-disclosure indexes"
 type: Capability
 description: "Preview or write stable index.md files that group immediate concepts by type and enumerate subdirectories and non-Markdown support files."
 generated:
-  by: codex/gpt-5
-  at: "2026-09-13T14:55:27Z"
+  by: codex-cli/gpt-6.2-sol
+  at: "2026-11-30T22:39:33Z"
 capabilityId: CAP-5
 provider: mori://shinzui/okf
 status: shipped
@@ -35,9 +35,8 @@ directories, non-concept files, and immediate concepts grouped by type, using a
 concept's title and description where present. The CLI previews all generated
 content by default and writes only with `--write`.
 
-The root index may declare `okf_version`. Regeneration preserves an existing
-declaration unless an explicit override is supplied, including preserving an
-unparseable raw value instead of silently deleting it.
+The root index may carry bundle metadata. Regeneration preserves the complete
+YAML header. An explicit version override changes only the declaration.
 
 ## Limits
 

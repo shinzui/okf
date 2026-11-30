@@ -6,13 +6,13 @@ deterministically, from what the directory holds.
 
   okf index BUNDLE                              Preview every generated index.
   okf index BUNDLE --write                      Write them into the bundle.
-  okf index BUNDLE --write --okf-version 0.2    Also declare the OKF version.
+  okf index BUNDLE --write --okf-version 0.3    Also declare the OKF version.
 
   Without --write nothing is modified: each generated index prints to stdout.
 
 WHAT A GENERATED INDEX CONTAINS
 
-  Three sections, in this order, each omitted when it would be empty:
+  Sections, in this order, when they contain entries:
 
     # Subdirectories   Immediate subdirectories, one bullet each.
     # Files            Immediate non-Markdown files, one bullet each.
@@ -33,7 +33,7 @@ WHAT A GENERATED INDEX CONTAINS
 THE VERSION DECLARATION
 
   --okf-version MAJOR.MINOR declares that version in the bundle root index's
-  frontmatter as okf_version, overriding any existing declaration.
+  frontmatter as okf_version. All other root metadata is preserved.
 
   Without the flag, an existing declaration is preserved and an absent one
   stays absent: regenerating indexes never destroys a bundle's declared version
@@ -46,7 +46,7 @@ THE VERSION DECLARATION
 
   --write replaces the BODY of every index.md in the bundle, which is what it
   is for. Point it at a bundle whose index files someone wrote by hand and that
-  prose is gone; only the version declaration is carried across.
+  prose is replaced. The complete root YAML header is carried across.
 
   Because generation is deterministic and never reads the clock, committing the
   result and running

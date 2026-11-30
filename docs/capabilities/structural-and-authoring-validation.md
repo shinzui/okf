@@ -1,10 +1,10 @@
 ---
 title: "Structural, referential, and strict authoring validation"
 type: Capability
-description: "Validate an OKF bundle at permissive conformance or strict authoring strength, including document shape, internal links, path-valued fields, logs, and v0.2 contracts."
+description: "Validate an OKF bundle at permissive conformance or strict authoring strength, including document shape, internal links, path-valued fields, logs, and v0.3 contracts."
 generated:
-  by: codex/gpt-5
-  at: "2026-09-13T14:55:27Z"
+  by: codex-cli/gpt-6.2-sol
+  at: "2026-11-30T22:39:33Z"
 capabilityId: CAP-4
 provider: mori://shinzui/okf
 status: shipped
@@ -32,8 +32,8 @@ evidence:
 
 The library exposes structured validation errors and the CLI renders them with
 deterministic concept context. Permissive mode checks the small OKF conformance
-bar and bundle integrity; strict mode adds producer-facing checks for recommended
-fields, v0.2 provenance attribution, bundle paths, legacy fields, and attested
+bar and bundle integrity. Strict mode adds producer-facing checks for recommended
+fields, provenance attribution, body links, bundle paths, legacy fields, and attested
 computation shape.
 
 Declared versions are read best-effort. An unknown minor is interpreted through

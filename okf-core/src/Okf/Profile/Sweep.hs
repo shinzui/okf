@@ -103,9 +103,10 @@ import Okf.Bundle
     BundleInventory,
     Concept,
     LogFile,
+    UntypedMarkdown,
     conceptIdOf,
     conceptType,
-    walkBundle,
+    walkBundleDocuments,
     walkBundleInventory,
     walkLogs,
   )
@@ -155,6 +156,7 @@ import Okf.Profile
     presenceClauseRequirement,
     validateProfileVersion,
     validateProfileWithDeclaration,
+    validateUntypedProfileRecords,
   )
 import Okf.Validation
   ( BundleValidationError,
@@ -638,7 +640,8 @@ data SuiteBundle = SuiteBundle
     concepts :: ![Concept],
     inventory :: !BundleInventory,
     declaration :: !VersionDeclaration,
-    logs :: ![LogFile]
+    logs :: ![LogFile],
+    untypedRecords :: ![UntypedMarkdown]
   }
   deriving stock (Generic)
 
@@ -684,12 +687,13 @@ loadSuite acceptPaths casesDir = do
 
 loadSuiteBundle :: FilePath -> IO (Either SuiteError SuiteBundle)
 loadSuiteBundle bundlePath = do
-  concepts <- walkBundle bundlePath
+  documents <- walkBundleDocuments bundlePath
   inventory <- walkBundleInventory bundlePath
   declaration <- readBundleVersion bundlePath
   logs <- walkLogs bundlePath
-  pure . first (SuiteBundleError bundlePath) $
-    SuiteBundle bundlePath <$> concepts <*> inventory <*> declaration <*> logs
+  pure . first (SuiteBundleError bundlePath) $ do
+    (concepts, untyped) <- documents
+    SuiteBundle bundlePath concepts <$> inventory <*> declaration <*> logs <*> pure untyped
 
 -- | Read @expected.json@: an object mapping each case name either to the field
 -- name its diagnostic must contain, or to @{"field": …, "diagnostics": N}@.
@@ -1041,6 +1045,7 @@ profileViolations :: ValidationProfile -> CompiledProfile -> SuiteBundle -> [Pro
 profileViolations mode compiled bundle' =
   validateProfileVersion (bundle' ^. #declaration) compiled
     <> validateProfileWithDeclaration (bundle' ^. #declaration) (bundle' ^. #inventory) mode compiled (bundle' ^. #concepts)
+    <> validateUntypedProfileRecords compiled (bundle' ^. #untypedRecords)
 
 -- | The deviation lines @okf validate@ prints, as the catalog's harness reads
 -- them: each violation is printed behind @profile: @, and a line counts when it

@@ -3,14 +3,21 @@ type: Architecture Decision Record
 title: OKF v0.1 legacy fallback policy
 description: Read the legacy v0.1 `timestamp` key when `generated` is absent, but let `generated.at` win whenever both are present.
 generated:
-  by: claude/sonnet-5
-  at: "2026-08-01T12:57:43Z"
+  by: codex-cli/gpt-6.2-sol
+  at: "2026-11-30T22:39:33Z"
 docId: ADR-7
 status: Accepted
 date: 2026-07-31
 ---
 
 # ADR 7: OKF v0.1 legacy fallback policy
+
+## OKF v0.3 compatibility
+
+The legacy timestamp remains available when `generated` is absent. Strict
+authoring continues to report it on declared 0.2 and later bundles. Appendix B
+also describes a legacy `# Citations` list. Keep that section as original body
+Markdown and use structured `sources` for provenance.
 
 ## Context
 

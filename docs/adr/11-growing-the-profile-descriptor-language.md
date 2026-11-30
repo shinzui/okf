@@ -4,8 +4,8 @@ title: Growing the profile descriptor language
 description: "Ship every additive profile-schema change as one frozen generation: a private prior-shape copy, an `upgrade*` lifter, and a fixture-backed test."
 timestamp: "2026-10-28T11:50:08Z"
 generated:
-  by: claude/sonnet-5
-  at: "2026-09-13T15:05:43Z"
+  by: codex-cli/gpt-6.2-sol
+  at: "2026-11-30T22:39:33Z"
 docId: ADR-11
 status: Accepted
 date: 2026-08-01
@@ -16,6 +16,19 @@ amended:
 ---
 
 # ADR 11: Growing the profile descriptor language
+
+## Formats added for OKF v0.3
+
+`OkfTimestamp` accepts explicit offsets and UTC dates. `OkfActor` recognizes
+the open actor scheme vocabulary. The published union retains the older
+`Rfc3339Utc`, `Actor` and `HumanActor` predicates and adds the new cases
+for descriptors targeting at least 0.3. The frozen pre-v0.3 shape preserves
+nested closure and every old format through explicit and registry decoding.
+
+The core field set reserves `superseded_by` as a path in 0.3. Older profiles
+may explicitly declare the same spelling as an extension. A profile requiring
+`type` can diagnose an untyped Markdown record with its identifying field,
+while normal concept discovery continues to skip it.
 
 ## Context
 

@@ -193,6 +193,7 @@ import Okf.Profile
     renderValueSelector,
     validateProfileVersion,
     validateProfileWithDeclaration,
+    validateUntypedProfileRecords,
   )
 import Okf.Profile.Bootstrap
 import Okf.Profile.Discovery (loadProfileDescriptorWithoutNetwork)
@@ -2272,6 +2273,7 @@ runValidate ValidateOptions {bundlePath, strictMode, profilePath, pickProfile, p
       let violations =
             validateProfileVersion declaration compiled
               <> validateProfileWithDeclaration declaration inventory coreProfile compiled concepts
+              <> validateUntypedProfileRecords compiled untyped
       mapM_ (Text.IO.hPutStrLn stderr . ("profile: " <>) . renderProfileViolation compiled concepts) violations
       pure violations
 
@@ -3631,6 +3633,8 @@ renderProfileDefinitionError = \case
       <> supersededIn
       <> "); move it to the optional list"
       <> maybe "" (\replacement -> " or replace it with " <> replacement) (supersededBy (renderFieldPath target))
+  ReplacementFieldMustBePath scope ->
+    renderScope scope <> " requires superseded_by to name one file path in OKF 0.3"
   FormatRequiresOkfVersion scope target fieldFormat declared introducedIn ->
     renderScope scope
       <> ": declared okfVersion "
@@ -3671,6 +3675,8 @@ renderFieldFormat = \case
   Integer -> "integer"
   NonNegativeInteger -> "non-negative-integer"
   FiniteDecimal -> "finite-decimal"
+  OkfTimestamp -> "okf-timestamp"
+  OkfActor -> "okf-actor"
   Boolean -> "boolean"
 
 renderHandleReferenceRule :: HandleReferenceRule -> Text

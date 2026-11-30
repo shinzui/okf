@@ -4,7 +4,7 @@ title: The bundle version declaration, and best-effort reading of it
 description: Read bundle metadata from the reserved root index and preserve its source when regenerating the directory listing.
 generated:
   by: codex-cli/gpt-6.2-sol
-  at: "2026-11-30T22:05:36Z"
+  at: "2026-11-30T22:39:33Z"
 docId: ADR-10
 status: Accepted
 date: 2026-08-01
@@ -23,6 +23,13 @@ indexes without headers.
 The best-effort declaration reader remains available for discovery and
 inspection. Conformance validation diagnoses malformed root YAML. The index
 writer also refuses it so an override cannot discard unreadable metadata.
+
+## Effective version after 0.3
+
+0.3 is the supported format. Read later 0.x declarations with 0.3 rules as a
+best-effort policy. Before 1.0, upstream minors may include breaking changes.
+From 1.0 onward, minor format changes are additive. Bundle format declarations,
+profile pins and package versions advance independently.
 
 ## Context
 

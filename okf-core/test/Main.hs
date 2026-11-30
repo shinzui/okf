@@ -205,6 +205,7 @@ main = do
         testIO "loadProfileFile and JSON preserve multiline guidance" testLoadGuidanceFixture,
         testIO "guidance does not affect profile validation" testGuidanceDoesNotAffectValidation,
         testIO "nested closure loads through current and frozen public decoders" testNestedClosureDecoding,
+        testIO "pre-v0.3 formats load unchanged through both profile decoders" testPreV03ProfileDecoding,
         test "nested closure validates records and merges policies" testNestedClosureValidation,
         test "nested closure scope, shape, condition and malformed-value matrix" testNestedClosureMatrix,
         testIO "product discovery constraints preserve scope, types and occurrence paths" testProductDiscoveryConstraints,
@@ -291,6 +292,7 @@ main = do
         test "compileProfile rejects incoherent path rules" testPathDefinitionErrors,
         test "compileProfile rejects an unreadable or unknown-major okfVersion" testProfileVersionParsing,
         test "compileProfile clamps a higher okfVersion minor to the supported one" testProfileVersionMinorClamp,
+        test "v0.3 profile formats and replacement keys preserve v0.2 house rules" testV03ProfileRules,
         test "compileProfile rejects an unreadable requireBundleVersion" testRequiredBundleVersionParsing,
         test "validateProfileVersion judges every declaration shape" testValidateProfileVersion,
         test "validateProfileVersion is inert without a requirement" testValidateProfileVersionUnrequired,
@@ -1841,7 +1843,8 @@ testVersionGate = do
   assertEqual Nothing (gateEffective (versionGate (VersionUnparseable "zero point two")))
   assertEqual (Just (OkfVersion 0 1)) (gateEffective (versionGate (VersionDeclared (OkfVersion 0 1))))
   assertEqual (Just (OkfVersion 0 2)) (gateEffective (versionGate (VersionDeclared (OkfVersion 0 2))))
-  assertEqual (Just (OkfVersion 0 2)) (gateEffective (versionGate (VersionDeclared (OkfVersion 0 3))))
+  assertEqual (Just (OkfVersion 0 3)) (gateEffective (versionGate (VersionDeclared (OkfVersion 0 3))))
+  assertEqual (Just (OkfVersion 0 3)) (gateEffective (versionGate (VersionDeclared (OkfVersion 0 4))))
   assertEqual Nothing (gateEffective (versionGate (VersionDeclared (OkfVersion 1 0))))
   assertEqual (Just "1.0") (gateNotUnderstood (versionGate (VersionDeclared (OkfVersion 1 0))))
   assertEqual Nothing (gateNotUnderstood (versionGate (VersionDeclared (OkfVersion 0 3))))
@@ -5646,7 +5649,7 @@ testProfileVersionMinorClamp :: Either Text ()
 testProfileVersionMinorClamp = do
   let timestampRule = fieldRule "timestamp" Nothing [] Any (Just Rfc3339Utc) Nothing Nothing Nothing
   assertEqual
-    (Left (FieldSupersededInOkfVersion Nothing (fieldPath "timestamp") "0.2" "0.2" :| []))
+    (Left (FieldSupersededInOkfVersion Nothing (fieldPath "timestamp") "0.3" "0.2" :| []))
     (compileProfile (versionProfileWith "0.9" "recommended" [timestampRule]))
   -- And a v0.9 profile that names nothing version-specific simply compiles.
   case compileProfile (versionProfileWith "0.9" "optional" []) of
@@ -5750,6 +5753,24 @@ testProfileVersionActorFormat = do
   case compileProfile (versionProfileWith "0.2" "optional" [actorRule]) of
     Left errs -> Left ("expected a v0.2 actor rule to compile, got " <> Text.pack (show (toList errs)))
     Right _ -> Right ()
+
+testV03ProfileRules :: Either Text ()
+testV03ProfileRules = do
+  let timestamp = fieldRule "stale_after" Nothing [] Any (Just OkfTimestamp) Nothing Nothing Nothing
+      actor = fieldRule "author" Nothing [] Any (Just OkfActor) Nothing Nothing Nothing
+      replacement = fieldRule "superseded_by" Nothing [] List Nothing Nothing Nothing Nothing
+      spec version rules = versionProfileWith version "optional" rules
+  assertEqual
+    (Left (FormatRequiresOkfVersion Nothing (fieldPath "stale_after") OkfTimestamp "0.2" "0.3" :| []))
+    (compileProfile (spec "0.2" [timestamp]))
+  _ <- firstShow (compileProfile (spec "0.2" [replacement]))
+  assertEqual
+    (Left (ReplacementFieldMustBePath Nothing :| []))
+    (compileProfile (spec "0.3" [replacement]))
+  compiled <- firstShow (compileProfile (spec "0.3" [timestamp, actor]))
+  for_ [Null, String "", Aeson.toJSON ([] :: [Text]), String "2027-01-01", String "2027-01-01T09:00:00+05:30"] $ \deadline -> do
+    concept <- profileConcept "new" [("stale_after", deadline), ("author", String "service:registry/retail")] ""
+    assertEqual [] (validateProfile PermissiveConformance compiled [concept])
 
 -- | The check okf deliberately does /not/ perform, asserted so it is not added
 -- back by someone who thinks it was forgotten.
@@ -8902,6 +8923,24 @@ testProductDiscoveryConstraints = do
     let prose = Text.concat (map serializeConcept rendered)
     assertEqual 1 (length (Text.breakOnAll "require all [a]" prose))
 
+testPreV03ProfileDecoding :: IO (Either Text ())
+testPreV03ProfileDecoding = do
+  path <- fixtureFilePath "profiles/pre-v0-3-formats.dhall"
+  file <- loadProfileFile path
+  registry <- loadRegistry (RegistryFile path)
+  pure $ do
+    spec <- file
+    entries <- firstShow registry
+    assertEqual [spec] (map (^. #spec) entries)
+    compiled <- firstShow (compileProfile spec)
+    let rules = compiledProfileBaseRules compiled
+    assertEqual False (spec ^. #allowUnknownFields)
+    start <- lookupCompiledRule "start" rules
+    assertEqual (Just Rfc3339Utc) (start ^. #format)
+    rows <- lookupCompiledRule "rows" rules
+    assertEqual (Just False) (fieldRuleElementAllowsUnknownFields rows)
+    assertEqual (Just (Just FiniteDecimal)) ((^. #format) <$> (rows ^. #elementFields >>= Map.lookup "score"))
+
 -- Exercise exact file decoding, width-extracting registry decoding, and local
 -- discovery; the root-level closure flag in the frozen fixture is intentional.
 testNestedClosureDecoding :: IO (Either Text ())
@@ -9284,7 +9323,7 @@ memoryBundle bundlePath documents = do
     conceptId <- parseTestConceptId rawId
     document <- firstShow (parseDocument (sweepDocument fields))
     pure (conceptFromDocument conceptId document)
-  pure (Sweep.SuiteBundle bundlePath concepts (bundleInventoryOfConcepts concepts) VersionUndeclared [sweepLogFile])
+  pure (Sweep.SuiteBundle bundlePath concepts (bundleInventoryOfConcepts concepts) VersionUndeclared [sweepLogFile] [])
 
 memoryCase :: Text -> Text -> [(Text, Text)] -> Either Text Sweep.RejectionCase
 memoryCase caseName expected fields =

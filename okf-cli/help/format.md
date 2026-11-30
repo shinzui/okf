@@ -1,8 +1,9 @@
 OKF BUNDLE FORMAT
 
 An OKF bundle is a directory tree of Markdown files. The directory structure is
-up to the producer; it need not mirror any domain taxonomy. Every Markdown file
-whose name is not reserved is a concept document.
+up to the producer; it need not mirror any domain taxonomy. A non-reserved .md file
+with a nonempty string type is a concept. Untyped Markdown is skipped.
+Dot-paths and descendant symlinks stay outside the inventory.
 
 RESERVED FILES
 
@@ -41,20 +42,21 @@ FRONTMATTER FIELDS
   description   Recommended. One-sentence summary used in indexes and graphs.
   resource      Optional. Canonical URI for the underlying asset (absent for
                 purely abstract concepts).
-  tags          Optional. List of short categorization strings.
+  tags          Optional. One tag or a list of tags.
 
-  These OKF v0.2 families are all optional, and okf reads every one:
+  These OKF families are all optional, and okf reads every one:
 
   generated     Who produced this content and when: a mapping with a REQUIRED
                 "by" actor and an optional "at" timestamp.
   verified      Independent confirmation that the content is accurate: a
                 mapping, or a list of them. Distinct from generated -- who
                 wrote a concept need not be who confirmed it.
-  status        Lifecycle state: draft, stable, deprecated, or superseded.
+  status        Lifecycle state: draft, stable, or deprecated.
                 Absence means stable.
-  stale_after   Calendar date after which the content should be re-confirmed.
+  superseded_by Bundle path to the replacement for a deprecated concept.
+  stale_after   RFC 3339 instant or UTC date when review becomes due.
                 Advisory; okf reports it but never refuses a stale concept.
-  sources       What the content was derived from, one entry per source, with
+  sources       What the content was derived from, as one mapping or a list, with
                 optional credibility signals such as author and usage_count.
   usage_window  The period those sources were observed over.
 
@@ -62,10 +64,11 @@ FRONTMATTER FIELDS
   and falls back to it, but new documents should write generated.
 
   Producers may add any other keys; the parser preserves unknown keys as
-  extension data and never rejects a document for carrying them.
+  extension data. Use x-<producer>-<name> for reserved extension keys.
 
   A bundle may declare its format version in the root index.md frontmatter as
-  okf_version: "0.2". An undeclared bundle is read with v0.1 fallbacks.
+  okf_version: "0.3". The root can also carry title, description, license and
+  extensions. Undeclared and older bundles have legacy fallbacks.
 
 ATTESTED COMPUTATIONS
 
@@ -78,11 +81,11 @@ ATTESTED COMPUTATIONS
                  therefore what a parameter means -- a SQL bind variable, a
                  dbt var, a Python argument.
     parameters   The typed named holes an agent may fill, each with a name and
-                 optionally a type and whether it is required.
+                 runtime type. Required defaults to false.
     computation  A path to a file holding the computation, used instead of an
-                 inline block.
+                 inline block. When both are present, the file wins.
     executor     Run instructions plus the receipt fields a run must return.
-    attester     Deterministic, no-LLM code that inspects a receipt and
+    attester     REQUIRED. Deterministic, no-LLM code that inspects a receipt and
                  returns a verdict.
 
   The computation is provided in exactly one of two ways: a single code block
@@ -95,7 +98,7 @@ ATTESTED COMPUTATIONS
   okf never executes a computation and never attests one. A receipt and a
   verdict are runtime artifacts that live outside the bundle; okf records the
   computation and the means to check it, and stops there. Use okf computations
-  to list a bundle's computations and okf show CONCEPT --computation to print
+  to list a bundle's computations and okf show BUNDLE CONCEPT --computation to print
   one, in whichever of the two forms its producer chose.
 
 CONVENTIONAL BODY HEADINGS
@@ -109,7 +112,8 @@ CONVENTIONAL BODY HEADINGS
 
   # Citations is the superseded v0.1 heading for external sources backing
   claims in the body; v0.2 records those in the sources frontmatter family and
-  cites them from the body with Markdown footnotes.
+  cites them from the body with Markdown footnotes. okf preserves old
+  Citations sections verbatim as body Markdown.
 
 THE references/ CONVENTION
 

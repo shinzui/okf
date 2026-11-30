@@ -98,6 +98,7 @@ module Okf.Profile
     validateProfile,
     validateProfileWith,
     validateProfileWithDeclaration,
+    validateUntypedProfileRecords,
     validateProfileVersion,
 
     -- * Body inspection
@@ -142,6 +143,7 @@ import Okf.Actor qualified as Actor
 import Okf.Bundle
   ( BundleInventory,
     Concept,
+    UntypedMarkdown (..),
     bundleInventoryContainsPath,
     bundleInventoryMember,
     bundleInventoryOfConcepts,
@@ -150,13 +152,15 @@ import Okf.Bundle
     conceptResource,
     conceptType,
   )
-import Okf.ConceptId (ConceptId, conceptIdToFilePath, renderConceptId)
+import Okf.ConceptId (ConceptId, conceptIdFromFilePath, conceptIdToFilePath, renderConceptId)
 import Okf.Document
   ( Frontmatter,
     coreFrontmatterFields,
+    fieldsIntroducedInV03,
     fieldsSupersededInV02,
     frontmatterKeys,
     frontmatterLookup,
+    optionalFieldValue,
   )
 import Okf.Index
   ( OkfVersion (..),
@@ -168,6 +172,7 @@ import Okf.Index
   )
 import Okf.Markdown (parseMarkdown)
 import Okf.Path (PathResolution (..), ReferenceContext (..), resolveFileReference)
+import Okf.Timestamp (parseTimestamp)
 
 -- 'List' and 'Object' are 'Cardinality' constructors here; the names aeson uses
 -- for the corresponding 'Value' constructors are reached as 'Aeson.Array' and
@@ -371,6 +376,8 @@ data FieldFormat
   | NonNegativeInteger
   | Boolean
   | FiniteDecimal
+  | OkfTimestamp
+  | OkfActor
   deriving stock (Generic, Eq, Ord, Show)
   deriving anyclass (FromDhall)
 
@@ -522,6 +529,8 @@ instance ToJSON FieldFormat where
     NonNegativeInteger -> String "non-negative-integer"
     FiniteDecimal -> String "finite-decimal"
     Boolean -> String "boolean"
+    OkfTimestamp -> String "okf-timestamp"
+    OkfActor -> String "okf-actor"
 
 instance ToJSON TypeRule where
   toJSON
@@ -665,6 +674,83 @@ instance FromDhall PreNestedClosureFieldFormat where
           <> (PreNestedClosureFiniteDecimal <$ Dhall.constructor "FiniteDecimal" Dhall.unit)
           <> (PreNestedClosureBoolean <$ Dhall.constructor "Boolean" Dhall.unit)
       )
+
+-- | Descriptor generation with nested closure and the pre-v0.3 format union.
+-- Leaf rule and constraint types are already frozen by the previous generation.
+data PreV03ProfileSpec = PreV03ProfileSpec
+  { name :: !Text,
+    description :: !(Maybe Text),
+    guidance :: !(Maybe Text),
+    okfVersion :: !Text,
+    frontmatter :: !PreV03FrontmatterRules,
+    allowUnknownTypes :: !Bool,
+    allowUnknownFields :: !Bool,
+    idField :: !(Maybe Text),
+    requireBundleVersion :: !(Maybe Text),
+    types :: ![PreV03TypeRule]
+  }
+  deriving stock (Generic, Eq, Show)
+  deriving anyclass (FromDhall)
+
+data PreV03TypeRule = PreV03TypeRule
+  { type_ :: !Text,
+    description :: !(Maybe Text),
+    guidance :: !(Maybe Text),
+    frontmatter :: !PreV03FrontmatterRules,
+    pathPattern :: !(Maybe Text),
+    resourceScheme :: !(Maybe Text),
+    requireSchemaSection :: !Bool,
+    schemaColumns :: ![Text],
+    idPrefix :: !(Maybe Text)
+  }
+  deriving stock (Generic, Eq, Show)
+
+instance FromDhall PreV03TypeRule where
+  autoWith _normalizer =
+    genericAutoWith
+      (Dhall.defaultInterpretOptions {Dhall.fieldModifier = stripTrailingUnderscore})
+    where
+      stripTrailingUnderscore fieldName =
+        fromMaybe fieldName (Text.stripSuffix "_" fieldName)
+
+data PreV03FrontmatterRules = PreV03FrontmatterRules
+  { required :: ![PreV03FieldRule],
+    recommended :: ![PreV03FieldRule],
+    optional :: ![PreV03FieldRule],
+    presenceConstraints :: ![PreNestedClosurePresenceConstraint],
+    timestampOrderConstraints :: ![PreNestedClosureTimestampOrderConstraint],
+    membershipConstraints :: ![PreNestedClosureMembershipConstraint],
+    uniqueValuesConstraints :: ![PreNestedClosureUniqueValuesConstraint]
+  }
+  deriving stock (Generic, Eq, Show)
+  deriving anyclass (FromDhall)
+
+data PreV03FieldRule = PreV03FieldRule
+  { field :: !Text,
+    description :: !(Maybe Text),
+    allowedValues :: ![Text],
+    cardinality :: !PreNestedClosureCardinality,
+    format :: !(Maybe PreNestedClosureFieldFormat),
+    elementFields :: !(Maybe PreV03NestedRules),
+    objectFields :: !(Maybe PreV03NestedRules),
+    reference :: !(Maybe PreNestedClosureHandleReferenceRule),
+    path :: !(Maybe PreNestedClosurePathReferenceRule),
+    when :: !(Maybe PreNestedClosureFieldCondition),
+    uniqueBy :: !(Maybe Text)
+  }
+  deriving stock (Generic, Eq, Show)
+  deriving anyclass (FromDhall)
+
+data PreV03NestedRules = PreV03NestedRules
+  { allowUnknownFields :: !Bool,
+    required :: ![PreNestedClosureNestedFieldRule],
+    recommended :: ![PreNestedClosureNestedFieldRule],
+    optional :: ![PreNestedClosureNestedFieldRule],
+    presenceConstraints :: ![PreNestedClosurePresenceConstraint],
+    timestampOrderConstraints :: ![PreNestedClosureTimestampOrderConstraint]
+  }
+  deriving stock (Generic, Eq, Show)
+  deriving anyclass (FromDhall)
 
 data PreNestedClosureProfileSpec = PreNestedClosureProfileSpec
   { name :: !Text,
@@ -1906,6 +1992,74 @@ upgradePreGuidancePathRule previous =
       allowSelf = previous ^. #allowSelf
     }
 
+upgradePreV03ProfileSpec :: PreV03ProfileSpec -> ProfileSpec
+upgradePreV03ProfileSpec previous =
+  ProfileSpec
+    { name = previous ^. #name,
+      description = previous ^. #description,
+      guidance = previous ^. #guidance,
+      okfVersion = previous ^. #okfVersion,
+      frontmatter = upgradePreV03FrontmatterRules (previous ^. #frontmatter),
+      allowUnknownTypes = previous ^. #allowUnknownTypes,
+      allowUnknownFields = previous ^. #allowUnknownFields,
+      idField = previous ^. #idField,
+      requireBundleVersion = previous ^. #requireBundleVersion,
+      types = map upgradePreV03TypeRule (previous ^. #types)
+    }
+
+upgradePreV03TypeRule :: PreV03TypeRule -> TypeRule
+upgradePreV03TypeRule previous =
+  TypeRule
+    { type_ = previous ^. #type_,
+      description = previous ^. #description,
+      guidance = previous ^. #guidance,
+      frontmatter = upgradePreV03FrontmatterRules (previous ^. #frontmatter),
+      pathPattern = previous ^. #pathPattern,
+      resourceScheme = previous ^. #resourceScheme,
+      requireSchemaSection = previous ^. #requireSchemaSection,
+      schemaColumns = previous ^. #schemaColumns,
+      idPrefix = previous ^. #idPrefix
+    }
+
+upgradePreV03FrontmatterRules :: PreV03FrontmatterRules -> FrontmatterRules
+upgradePreV03FrontmatterRules previous =
+  FrontmatterRules
+    { required = map upgradePreV03FieldRule (previous ^. #required),
+      recommended = map upgradePreV03FieldRule (previous ^. #recommended),
+      optional = map upgradePreV03FieldRule (previous ^. #optional),
+      presenceConstraints = map upgradePreNestedClosurePresenceConstraint (previous ^. #presenceConstraints),
+      timestampOrderConstraints = map upgradePreNestedClosureTimestampOrderConstraint (previous ^. #timestampOrderConstraints),
+      membershipConstraints = map upgradePreNestedClosureMembershipConstraint (previous ^. #membershipConstraints),
+      uniqueValuesConstraints = map upgradePreNestedClosureUniqueValuesConstraint (previous ^. #uniqueValuesConstraints)
+    }
+
+upgradePreV03FieldRule :: PreV03FieldRule -> FieldRule
+upgradePreV03FieldRule previous =
+  FieldRule
+    { field = previous ^. #field,
+      description = previous ^. #description,
+      allowedValues = previous ^. #allowedValues,
+      cardinality = upgradePreNestedClosureCardinality (previous ^. #cardinality),
+      format = upgradePreNestedClosureFieldFormat <$> previous ^. #format,
+      elementFields = upgradePreV03NestedRules <$> previous ^. #elementFields,
+      objectFields = upgradePreV03NestedRules <$> previous ^. #objectFields,
+      reference = upgradePreNestedClosureHandleReferenceRule <$> previous ^. #reference,
+      path = upgradePreNestedClosurePathReferenceRule <$> previous ^. #path,
+      when = upgradePreNestedClosureFieldCondition <$> previous ^. #when,
+      uniqueBy = previous ^. #uniqueBy
+    }
+
+upgradePreV03NestedRules :: PreV03NestedRules -> NestedRules
+upgradePreV03NestedRules previous =
+  NestedRules
+    { allowUnknownFields = previous ^. #allowUnknownFields,
+      required = map upgradePreNestedClosureNestedFieldRule (previous ^. #required),
+      recommended = map upgradePreNestedClosureNestedFieldRule (previous ^. #recommended),
+      optional = map upgradePreNestedClosureNestedFieldRule (previous ^. #optional),
+      presenceConstraints = map upgradePreNestedClosurePresenceConstraint (previous ^. #presenceConstraints),
+      timestampOrderConstraints = map upgradePreNestedClosureTimestampOrderConstraint (previous ^. #timestampOrderConstraints)
+    }
+
 upgradePreNestedClosureProfileSpec :: PreNestedClosureProfileSpec -> ProfileSpec
 upgradePreNestedClosureProfileSpec previous =
   ProfileSpec
@@ -3088,7 +3242,8 @@ loadProfileFile path = do
     -- picks that generation's decoder. Adding a generation is one line here.
     frozenDecoders :: [IO (Maybe ProfileSpec)]
     frozenDecoders =
-      [ attempt upgradePreNestedClosureProfileSpec,
+      [ attempt upgradePreV03ProfileSpec,
+        attempt upgradePreNestedClosureProfileSpec,
         attempt upgradePreProductDiscoveryProfile,
         attempt upgradePreGuidanceProfile,
         attempt upgradePreNestedReferenceProfile,
@@ -3136,6 +3291,7 @@ loadProfileFile path = do
 decodeProfileExpr :: Expr Src Void -> Maybe ProfileSpec
 decodeProfileExpr rawExpression =
   Dhall.rawInput Dhall.auto expression
+    <|> fmap upgradePreV03ProfileSpec (Dhall.rawInput Dhall.auto expression)
     <|> ( if containsNestedClosureField expression
             then Nothing
             else
@@ -3280,6 +3436,7 @@ data ProfileDefinitionError
   | -- | a rule names a value format introduced after the declared version
     -- (scope, path, format, declared version, version that introduced the format)
     FormatRequiresOkfVersion (Maybe Text) FieldPath FieldFormat Text Text
+  | ReplacementFieldMustBePath (Maybe Text)
   deriving stock (Generic, Eq, Ord, Show)
 
 -- | Whether a 'PresenceClause' demands a key or merely recommends it. There is
@@ -3385,6 +3542,8 @@ renderFieldFormatName = \case
   Integer -> "integer"
   NonNegativeInteger -> "non-negative-integer"
   FiniteDecimal -> "finite-decimal"
+  OkfTimestamp -> "okf-timestamp"
+  OkfActor -> "okf-actor"
   Boolean -> "boolean"
 
 -- | The presence clauses that govern whether this key must be present, in the
@@ -3628,6 +3787,9 @@ compileProfile rawSpec =
       FieldSupersededInOkfVersion scope path _declared supersededIn ->
         let (scopeRank, typeName) = scopeKey scope
          in (scopeRank, typeName, 30, renderFieldPathKey path <> ":" <> supersededIn, 0)
+      ReplacementFieldMustBePath scope ->
+        let (scopeRank, typeName) = scopeKey scope
+         in (scopeRank, typeName, 31, "superseded_by", 0)
       FormatRequiresOkfVersion scope path fieldFormat _declared introducedIn ->
         let (scopeRank, typeName) = scopeKey scope
          in (scopeRank, typeName, 31, renderFieldPathKey path <> ":" <> introducedIn, Text.length (Text.pack (show fieldFormat)))
@@ -4027,7 +4189,7 @@ compileProfile rawSpec =
           let atLeastV02 = effectiveVersion >= okfVersion02
               v02Text = renderOkfVersion okfVersion02
               -- The /effective/ version, not the raw declared string: a profile
-              -- declaring 0.9 is checked as 0.2 and its diagnostics should say so
+              -- declaring 0.9 is checked as 0.3 and its diagnostics should say so
               -- rather than repeating a number okf did not act on.
               declaredText = renderOkfVersion effectiveVersion
            in -- A key v0.2 superseded, demanded by a profile declaring v0.2 or
@@ -4052,6 +4214,25 @@ compileProfile rawSpec =
                      (scope, path, fieldFormat) <- scopedFormats,
                      fieldFormat `elem` [Actor, HumanActor]
                    ]
+                <> [ FormatRequiresOkfVersion scope path fieldFormat declaredText "0.3"
+                   | effectiveVersion < okfVersion03,
+                     (scope, path, fieldFormat) <- scopedFormats,
+                     fieldFormat `elem` [OkfTimestamp, OkfActor]
+                   ]
+                <> [ ReplacementFieldMustBePath scope
+                   | effectiveVersion >= okfVersion03,
+                     (scope, rules) <- scopedFrontmatterRules,
+                     rule <- rules ^. #required <> rules ^. #recommended <> rules ^. #optional,
+                     rule ^. #field == "superseded_by",
+                     rule ^. #cardinality `elem` [List, Object]
+                       || isJust (rule ^. #elementFields)
+                       || isJust (rule ^. #objectFields)
+                       || isJust (rule ^. #reference)
+                       || isHandleFormat (rule ^. #format)
+                   ]
+      where
+        isHandleFormat (Just (DocumentHandle _)) = True
+        isHandleFormat _ = False
 
     -- There is deliberately no mirror check, "a profile declaring v0.1 names a
     -- key v0.2 introduced", which is why 'fieldsIntroducedInV02' is unused here.
@@ -4093,6 +4274,9 @@ compileProfile rawSpec =
 -- introduced these keys", and they will diverge at the next minor bump.
 okfVersion02 :: OkfVersion
 okfVersion02 = OkfVersion {okfVersionMajor = 0, okfVersionMinor = 2}
+
+okfVersion03 :: OkfVersion
+okfVersion03 = OkfVersion 0 3
 
 -- | The OKF version a profile's rules are checked against, or why okf cannot
 -- tell.
@@ -4698,6 +4882,21 @@ validateProfileAgainstInventory context inventory =
       | bundleInventoryContainsPath resolved fullInventory = TargetPresent
       | otherwise = TargetAbsent
 
+-- | Retain explicit house type requirements for untyped records identified by
+-- the descriptor's ID field. These records never enter concept membership.
+validateUntypedProfileRecords :: CompiledProfile -> [UntypedMarkdown] -> [ProfileViolation]
+validateUntypedProfileRecords compiled records =
+  [ MissingProfileField conceptId "type" (clause ^. #condition)
+  | Just idFieldName <- [compiledProfileSpec compiled ^. #idField],
+    Just rule <- [Map.lookup "type" (compiledProfileBaseRules compiled)],
+    UntypedMarkdown source document <- records,
+    let lookupField name = frontmatterLookup name (document ^. #frontmatter),
+    Just (String handle) <- [lookupField idFieldName],
+    not (Text.null (Text.strip handle)),
+    Just clause <- [applicablePresenceClause PermissiveConformance lookupField rule],
+    Right conceptId <- [conceptIdFromFilePath source]
+  ]
+
 -- | Check a bundle's specification §12 version declaration against the profile's
 -- @requireBundleVersion@ setting. Returns @[]@ when the profile requires nothing,
 -- which is the default and the case for almost every profile.
@@ -4780,7 +4979,7 @@ validateProfileWithPresence referenceContext presenceRule inventoryOf validation
           <> validateConceptConstraints cid topLevelFieldPath (\k -> frontmatterLookup k (conceptFrontmatter concept)) (effectiveRulesForType compiled ctype) (compiledProfileConstraintsForType compiled ctype)
       where
         checkField (key, rule) =
-          case evaluateFieldValue rule (frontmatterLookup key (conceptFrontmatter concept)) of
+          case evaluateFieldValue rule (readField key rule) of
             FieldAbsent actual ->
               presenceViolations key rule
                 <> maybe [] (vocabularyViolations key rule) actual
@@ -4795,6 +4994,12 @@ validateProfileWithPresence referenceContext presenceRule inventoryOf validation
                 <> nestedViolations key rule actual
                 <> objectViolations key rule actual
             FieldWrongShape actual -> [CardinalityMismatch cid (topLevelFieldPath key) (rule ^. #cardinality) actual]
+
+        readField key rule
+          | rule ^. #format `elem` [Just OkfActor, Just OkfTimestamp],
+            rule ^. #cardinality == Any =
+              optionalFieldValue key (conceptFrontmatter concept)
+          | otherwise = frontmatterLookup key (conceptFrontmatter concept)
 
         presenceViolations key rule =
           case applicablePresenceClause validationProfile (\sourceKey -> frontmatterLookup sourceKey (conceptFrontmatter concept)) rule of
@@ -4942,9 +5147,13 @@ validateProfileWithPresence referenceContext presenceRule inventoryOf validation
           ]
 
     allowedFields ctype =
-      coreFrontmatterFields
+      versionedCoreFields
         <> Map.keysSet (effectiveRulesForType compiled ctype)
         <> maybe Set.empty Set.singleton (spec ^. #idField)
+
+    versionedCoreFields
+      | Right version <- effectiveProfileVersion (spec ^. #okfVersion), version >= okfVersion03 = coreFrontmatterFields
+      | otherwise = Set.difference coreFrontmatterFields fieldsIntroducedInV03
 
 -- | Index only handles that are valid owners under the compiled profile's raw
 -- type declarations: the concept has a matching type rule, that rule declares
@@ -5140,11 +5349,8 @@ textMatchesFormat fieldFormat value =
       case parseDocumentId value of
         Just documentId -> documentId ^. #prefix == expectedPrefix
         Nothing -> False
-    -- Specification §7 defines exactly three actor shapes, and
-    -- 'Actor.parseActor' classifies them, so the format is a case match on its
-    -- result rather than a second parser. A value the convention does not
-    -- define — the specification's own illustrative @team:ga4-docs@ among them —
-    -- is 'Actor.UnclassifiedActor' and is reported.
+    -- Keep the v0.2 actor vocabulary and its producer/version fallback for
+    -- frozen house descriptors. OkfActor opts in to open schemes.
     Actor ->
       case Actor.parseActor value of
         Actor.HumanActor _ -> True
@@ -5154,6 +5360,8 @@ textMatchesFormat fieldFormat value =
           let (producer, slashVersion) = Text.breakOn "/" value
            in not (Text.null producer) && Text.length slashVersion > 1
     HumanActor -> Actor.isHumanActor (Actor.parseActor value)
+    OkfActor -> Actor.isValidActor (Actor.parseActor value)
+    OkfTimestamp -> isJust (parseTimestamp value)
     -- A numeric or boolean format never matches text. A @usage_count: "5000"@
     -- is a quoted string in YAML and is reported rather than coerced, which is
     -- the whole point of being able to declare the format.

@@ -31,13 +31,15 @@ SHAPE
 
 WHAT BECOMES AN EDGE
 
-  A Markdown link to a .md concept that exists in the bundle. Nothing else:
+  Body links and supported path fields become edges when they resolve to an
+  existing concept. This includes resource, sources[].resource, superseded_by,
+  computation, executor.resource and attester.resource.
 
     - External URLs are never edges.
     - Links to non-.md files -- a computation, an executor script under
       references/ -- are never edges.
     - A dangling link to a concept that does not exist is ignored here, though
-      okf validate reports it. See "okf help validation".
+      okf validate --strict reports it. See "okf help validation".
 
   Edges are untyped. A link asserts that two concepts are related; the kind of
   relationship is conveyed by the surrounding prose, not by the graph.

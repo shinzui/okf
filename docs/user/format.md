@@ -1,17 +1,12 @@
 # OKF Bundle Format
 
-An OKF bundle is a directory tree of Markdown files. Normal concept documents
-are `.md` files whose filenames are not reserved.
+An OKF bundle is a directory tree of concepts, ordinary Markdown and assets.
+A concept is a non-reserved `.md` file with a nonempty string `type` in its YAML
+frontmatter. Untyped Markdown stays outside the concept list. Dot-paths and
+descendant symlinks stay outside the bundle inventory.
 
-okf implements OKF v0.2. Everything v0.2 added over v0.1 is optional
-frontmatter, so a v0.1 bundle is still a valid bundle; see
-[Migrating from v0.1](#migrating-from-v01).
-
-This page is the field reference: what each key means and what okf does with a
-malformed one. For which fields to write when, how to roll v0.2 out across a
-bundle you already have, and how to gate a pipeline on what it records, see
-[Using OKF v0.2](okf-v0-2.md).
-
+okf supports OKF 0.3 and reads older bundles. See the
+[v0.3 migration guide](okf-v0-3.md) and the [v0.2 adoption guide](okf-v0-2.md).
 
 ## Reserved Files
 
@@ -26,37 +21,27 @@ log.md
 for each directory. `log.md` files record chronological changes for the
 directory scope.
 
-Index files carry no frontmatter, with exactly one exception: the **bundle-root**
-`index.md` may declare which version of the format the bundle targets.
+The bundle-root `index.md` may have YAML frontmatter with `okf_version`,
+`title`, `description`, `license`, and extension fields. Nested indexes
+and logs have no frontmatter.
 
 ```markdown
 ---
-okf_version: "0.2"
+okf_version: "0.3"
+title: Retail operations
+license: CC0-1.0
 ---
 
-# Subdirectories
-
-- [tables/](tables/index.md)
+## Concepts
 ```
 
-The declaration is optional and almost no bundle has one. Declaring it buys two
-things. `okf validate` names the version in its success line, so a consumer can
-see which dialect it is reading:
+`okf index BUNDLE --write --okf-version 0.3` explicitly sets the version.
+Generation preserves the rest of the root header, including its formatting.
+Without the version flag, generation preserves the complete existing header.
 
-```text
-OK: 4 concepts (okf_version 0.2)
-```
-
-And `okf validate --strict` starts reporting v0.1 constructs the bundle has not
-finished migrating, which an undeclared bundle is never warned about. Write the
-declaration by hand or with `okf index <bundle> --write --okf-version 0.2`;
-regenerating indexes preserves an existing declaration.
-
-A version okf does not understand is never a reason to refuse a bundle. A
-higher minor within a major okf knows — `0.3` today — is read as the highest
-version it does know, because a minor bump adds only optional things. An unknown
-major such as `1.0` is read with no version-specific rules at all and reported
-once under `--strict`.
+`okf validate` shows the declaration in its success line. Future 0.x minors
+are interpreted using the supported 0.3 rules. Unknown majors and unparseable
+values receive best-effort reading and a diagnostic under `--strict`.
 
 A `log.md` uses a level-1 title, level-2 date groups, and bullet entries:
 
@@ -128,14 +113,17 @@ Orders join to [Customers](/tables/customers.md).
 ```
 
 **`type` is the only key a concept must have.** Every other field on this page,
-including all of v0.2's, is optional, and okf will never refuse a bundle for
+including each metadata family, is optional, and okf will never refuse a bundle for
 omitting one. Strict authoring validation (`okf validate --strict`) additionally
 asks for `title`, `description`, and `generated` — or a legacy `timestamp` in
 `generated`'s place — but strict mode is an authoring aid you opt into, not a
-conformance bar. A team that wants to *require* a v0.2 family on every concept
+conformance bar. A team that wants to *require* a family on every concept
 gets that from a [profile](profiles.md), not from the format.
 
-Unknown frontmatter keys are preserved by the parser as extension data.
+Unknown keys and nested values survive edits. Use `x-<producer>-<name>`
+for extensions. The specification reserves the `x-` namespace for producers.
+A null, empty string, or empty list is read as absent for optional families.
+A single scalar tag stays one tag, including any comma in its text.
 
 
 ### Identity fields
@@ -153,7 +141,7 @@ tags          Optional list of tags.
 
 Once most concepts are written by agents, a reader needs to know who wrote one
 and whether anyone independently confirmed it. Those are two different
-questions, and v0.2 gives them two different keys.
+questions with separate keys.
 
 `generated` records who or what produced the concept's current content, and
 when. Its `by` is an [actor](#the-actor-convention); `at` is optional.
@@ -186,7 +174,7 @@ verified:
   at: 2026-06-21T00:00:00Z
 ```
 
-From `verified` a consumer *derives* a **trust tier**:
+Current usable `verified` entries determine the trust tier.
 
 ```text
 unverified         no usable verified entry
@@ -194,14 +182,13 @@ machine-confirmed  verified only by non-human actors
 human-reviewed     verified by at least one human: actor
 ```
 
-A tier is never written in a bundle. okf computes it on every read from
-`verified` and nothing else — see
-[ADR 8](../adr/8-derived-not-stored-trust-and-credibility.md) — so a document
-that carries a `trust:` key is carrying an ordinary extension field that okf
-ignores. `okf trust <bundle>` prints the derived tier for every concept, and a
-concept with no trust frontmatter at all is still perfectly consumable; the
-tiers are advisory signals, not access control.
-
+When generation has a comparable instant, only verification at or after it
+counts. An undated or unparseable review cannot establish currency against that
+instant. With an actor but no usable generation time, okf reports uncertainty
+and assigns `unverified`. With no generation record, usable events can count. Older reviews remain visible as history in `okf trust`.
+Record a new `generated.at` after changing claims a review covered. Cosmetic
+edits can keep the existing generation instant. See
+[ADR 8](../adr/8-derived-not-stored-trust-and-credibility.md).
 
 ### Lifecycle: `status` and `stale_after`
 
@@ -214,12 +201,13 @@ stale_after: 2026-12-31
 means `stable`**, so most concepts never write it. A value outside the three is
 preserved as written rather than rejected.
 
-`stale_after` is an absolute `YYYY-MM-DD` date after which the concept should
-not be quoted without re-confirmation. A concept is stale when
-`today >= stale_after`, inclusive. It answers a question no other field does:
-some facts decay on a schedule whether or not anyone edits the document. Both
-appear in `okf trust` output.
+`stale_after` accepts an RFC 3339 instant or a calendar date at midnight UTC.
+The concept becomes stale at the deadline. An unparseable deadline stays visible
+as unknown in `okf trust`.
 
+A deprecated concept can declare `superseded_by: /new.md`. Readers can still
+open the old path. `okf concepts BUNDLE --current` follows in-bundle
+replacement chains and reports a missing target or cycle.
 
 ### Provenance: `sources` and `usage_window`
 
@@ -245,14 +233,10 @@ sources:
       to: 2026-06-10
 ```
 
-Within an entry only `resource` is required. Four things about it are easy to
-get wrong:
-
-**A `resource` is not necessarily a path.** It may be a concrete artifact a
-consumer can follow — an absolute URL, a bundle-relative path, a `references/`
-concept — *or* a population or scope descriptor it cannot, such as
-`all queries in BigQuery project X`. okf never resolves a `resource` and never
-reports one as dangling.
+A single mapping also counts as one source. Each source requires `resource`.
+It can name a followable artifact or describe a scope, such as
+`all queries in BigQuery project X`. A source path that resolves to a concept
+contributes a graph edge. Unresolved source descriptions stay as written.
 
 **The credibility signals are signals, not a score.** `author` says who produced
 the source (authority), `usage_count` how often it was exercised (adoption and
@@ -275,19 +259,21 @@ prints the effective window per entry.
 ### The actor convention
 
 Every field that names an identity — `generated.by`, `verified[].by`, and
-`sources[].author` — carries an *actor*, in one of exactly three shapes:
+`sources[].author` — carries a producer/version or scheme-qualified actor.
 
 ```text
 <producer>/<version>   an agent or tool, e.g. okf-authoring-agent/1.4
 human:<id>             a person, e.g. human:nadeem
 process:<id>           an automated process, e.g. process:ddd-schema-check
+team:<id>              a team, e.g. team:operations
+<scheme>:<id>          other schemes, e.g. service:registry/retail
 ```
 
 The `human:` prefix is load-bearing rather than decorative: it is the single
 test that separates the `machine-confirmed` trust tier from `human-reviewed`.
 Matching is case-sensitive, so `Human:nadeem` is not a person as far as okf is
-concerned. Text matching none of the three shapes is preserved verbatim and
-treated as unclassified.
+concerned. Unclassified text is preserved verbatim. Date-time fields in these families
+accept an explicit numeric offset or Z, and date-only values mean midnight UTC.
 
 
 ### Per-claim attribution with footnotes
@@ -543,91 +529,23 @@ External URLs are allowed in prose but do not become OKF graph edges:
 [Vendor docs](https://example.com/vendor/orders.md)
 ```
 
-A link to a `.md` concept that does not exist in the bundle is a *dangling
-reference*. The `graph` command tolerates it and excludes it from the concrete
-graph edge list, but `okf validate` reports it as an error and exits non-zero —
-see [Referential integrity](cli.md#validate).
-
+`okf graph` includes supported frontmatter paths as well as body links. It
+emits one directed edge per pair of concepts. `okf validate --strict` diagnoses
+dangling body links and unresolved authoring paths.
 
 ### Path-valued frontmatter fields
 
-A path can also sit in a *frontmatter value* rather than in a body link. OKF v0.2
-§6.2 names five such fields — `resource`, `sources[].resource`, and the
-attested-computation fields `computation`, `executor.resource`, and
-`attester.resource` — and each accepts an absolute URL, a bundle-relative path
-beginning with `/`, or an ordinary relative path resolved against the concept's
-own directory, exactly as a body link would be.
+The path fields are `resource`, `sources[].resource`, `superseded_by`,
+`computation`, `executor.resource`, and `attester.resource`. Use a leading
+slash for a path starting at the bundle root. A path without a leading slash
+starts at the directory of its concept. Spaces and other special characters
+use URL percent encoding, such as `/references/sales%20data.csv`.
 
-`okf validate --strict` resolves the top-level `resource` against the bundle and
-reports a value that looks like a bundle path and names no file:
-
-```text
-$ okf validate ./bundle --strict
-tables/orders: resource names references/deleted.txt, which does not exist in this bundle
-```
-
-Three things about that check are deliberate.
-
-It resolves against **every file in the bundle**, not only concepts. A `resource`
-naming `references/attesters/revenue.py` — §6.3's own example of the
-`references/` convention — resolves, because the file is there. This is the one
-place okf looks at a non-Markdown file.
-
-It reports **only the dangling case**. An absolute URL is left alone, whatever
-its scheme, because okf has no network access and never fetches. A value that
-climbs above the bundle root, or that is empty, is also left alone: §4.1 defines
-`resource` as "a URI", and a producer writing a bare `analytics.tables.orders`
-has written a legitimate value that carries no scheme and so looks like a bundle
-path. Reporting anything but "there is no such file" would fire on correct
-documents.
-
-It is **strict-only**, like the dangling body-link check, and for the same
-reason. §11 says a consumer must not reject a bundle over a broken cross-link,
-because §6.1 permits a link to knowledge nobody has written yet. This is an
-authoring-time lint, not a conformance requirement.
-
-`sources[].resource` is **not** checked, and that is not an omission. §5.1 says
-an entry's resource names "either a concrete artifact a consumer can follow … or
-a population or scope descriptor it cannot", and the second form is ordinary
-prose:
-
-```yaml
-sources:
-  - resource: all order-domain terms agreed in the ordering team's glossary reviews
-```
-
-`examples/ddd-ordering` carries exactly that, and it is correct. A team whose own
-corpus does use followable paths there opts in by writing a profile — see
-[path-valued fields](profiles.md#path-valued-fields), which reaches
-`sources[].resource` through a nested rule.
-
-The `computation`, `executor.resource`, and `attester.resource` fields **are**
-checked, on the same terms as `resource`. Nothing in §10 sanctions a non-path
-value for them the way §5.1 does for `sources[].resource`: §10.2 defines
-`computation` as "a path (§6.2) to a file holding the computation", and defines
-both `resource` members as naming code or run instructions that a runner follows.
-Their whole purpose is to be followed, so a value naming nothing is exactly the
-authoring mistake this check exists to catch.
-
-One thing to watch, because the specification's own worked example walks into it.
-A bare `references/skills/run-on-bq.md` is a *relative* path under §6.2, so on a
-concept at `computations/revenue.md` it names
-`computations/references/skills/run-on-bq.md` and is reported as dangling. The
-diagnostic names the spelling that would have worked:
-
-```text
-$ okf validate ./bundle --strict
-computations/revenue: executor.resource names computations/references/skills/run-on-bq.md, which does not exist in this bundle (/references/skills/run-on-bq.md does — a path with no leading slash resolves against the concept's own directory)
-```
-
-§6.3 calls `references/` "a naming convention, not a requirement" and never says
-a bare `references/` prefix anchors at the bundle root, so okf follows §6.2's
-grammar as written. Write the leading slash — `/references/skills/run-on-bq.md` —
-whenever the file lives at the bundle root, which is how
-`examples/ddd-ordering/computations/order-total.md` writes it. The parenthetical
-appears only when the root-anchored reading actually resolves; a path that names
-nothing either way gets the plain sentence.
-
+For undeclared bundles and versions through 0.2, a bare path field that fails
+the file-relative lookup can retry from the root. Body links always use their
+written anchoring. In 0.3 use an explicit leading slash when migrating a field
+that depended on the retry. External URLs stay external, and local targets
+must remain inside the bundle.
 
 ### The `references/` convention
 

@@ -3032,6 +3032,7 @@ testProfileDiscoveryListing =
           ProfileDiscovery {searchRoots, descriptorPaths} <- discoverAvailableProfiles
           let expectedPaths =
                 [ absoluteRoot </> "okf-v0-2.dhall",
+                  absoluteRoot </> "okf-v0-3.dhall",
                   absoluteRoot </> "postgresql.dhall",
                   absoluteRoot </> "profile-documentation.dhall"
                 ]
@@ -3112,6 +3113,7 @@ testEffectiveProfileSources =
                 ) ->
                   map (\ResolvedProfileSource {resolvedSource = source} -> source) discovered
                     == [ DescriptorSource (absoluteRoot </> "okf-v0-2.dhall"),
+                         DescriptorSource (absoluteRoot </> "okf-v0-3.dhall"),
                          DescriptorSource (absoluteRoot </> "postgresql.dhall"),
                          DescriptorSource (absoluteRoot </> "profile-documentation.dhall")
                        ]
