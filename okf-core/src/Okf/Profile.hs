@@ -163,7 +163,7 @@ import Okf.Index
     renderOkfVersion,
     supportedOkfVersion,
   )
-import Okf.Markdown (markdownOptions)
+import Okf.Markdown (parseMarkdown)
 import Okf.Path (PathReference (..), classifyPathReference)
 
 -- 'List' and 'Object' are 'Cardinality' constructors here; the names aeson uses
@@ -5355,7 +5355,7 @@ checkSchema cid ctype rule concept
 -- or no following table. Columns are trimmed.
 schemaSectionColumns :: Text -> Maybe [Text]
 schemaSectionColumns markdown =
-  let CMarkGFM.Node _ _ topLevel = CMarkGFM.commonmarkToNode markdownOptions [CMarkGFM.extTable] markdown
+  let CMarkGFM.Node _ _ topLevel = parseMarkdown markdown
    in firstTableAfterSchema topLevel
 
 firstTableAfterSchema :: [CMarkGFM.Node] -> Maybe [Text]

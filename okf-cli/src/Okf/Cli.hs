@@ -73,7 +73,7 @@ import Data.ByteString qualified as Bytes
 import Data.ByteString.Lazy qualified as LazyBytes
 import Data.ByteString.Lazy.Char8 qualified as LazyByteString
 import Data.Char (isDigit)
-import Data.Foldable (toList, traverse_)
+import Data.Foldable (for_, toList, traverse_)
 import Data.Generics.Labels ()
 import Data.List qualified as List
 import Data.List.NonEmpty qualified as NonEmpty
@@ -86,6 +86,7 @@ import Data.Text.IO qualified as Text.IO
 import Data.Time (defaultTimeLocale, formatTime, getCurrentTime, utctDay)
 import Okf.Actor (parseActor, renderActor)
 import Okf.Bundle
+import Okf.BundlePath (requireBundlePath)
 import Okf.Cli.Agent.Config
   ( AgentCommandName (..),
     AgentField (..),
@@ -144,6 +145,7 @@ import Okf.Document
     attestedComputationType,
     body,
     effectiveUsageWindow,
+    hasFrontmatterFence,
     renderStatus,
   )
 import Okf.Graph (buildGraph)
@@ -2232,12 +2234,19 @@ runValidate ValidateOptions {bundlePath, strictMode, profilePath, pickProfile, p
     if pickProfile
       then Just <$> resolveProfilePath Nothing
       else traverse (resolveProfilePath . Just) profilePath
-  concepts <- loadBundleOrExit resolvedBundle
+  (concepts, untyped) <- walkBundleDocuments resolvedBundle >>= either (dieText . renderBundleError) pure
   inventory <- loadBundleInventoryOrExit resolvedBundle
   logs <- loadLogsOrExit resolvedBundle
   declaration <- loadBundleVersionOrExit resolvedBundle
+  indexProblems <- checkBundleIndexes resolvedBundle declaration inventory
+  mapM_ (Text.IO.hPutStrLn stderr . renderBundleError) indexProblems
+  for_ untyped $ \record ->
+    Text.IO.hPutStrLn stderr (Text.pack (untypedSourcePath record) <> ": skipped Markdown without a nonempty type")
   let coreProfile = if strictMode then StrictAuthoring else PermissiveConformance
       coreErrors = validateBundle coreProfile declaration inventory concepts <> validateBundleLogs logs
+  unless strictMode $ for_ concepts $ \concept ->
+    for_ (optionalFamilyProblems (conceptDocument concept)) $ \problem ->
+      Text.IO.hPutStrLn stderr ("warning: " <> renderBundleValidationError (DocumentInvalid (conceptIdOf concept) problem))
   mapM_ (Text.IO.hPutStrLn stderr . renderBundleValidationError) coreErrors
 
   let logStalenessReport = logStaleness concepts logs
@@ -2260,7 +2269,7 @@ runValidate ValidateOptions {bundlePath, strictMode, profilePath, pickProfile, p
       mapM_ (Text.IO.hPutStrLn stderr . ("profile: " <>) . renderProfileViolation compiled concepts) violations
       pure violations
 
-  let coreFailed = any bundleValidationErrorIsFailure coreErrors
+  let coreFailed = not (null indexProblems) || any bundleValidationErrorIsFailure coreErrors
       profileFailed = profileEnforce && not (null profileViolations)
       logFailed = logEnforce && (any bundleValidationErrorIsAdvisory coreErrors || not (null logStalenessReport))
   if coreFailed || profileFailed || logFailed
@@ -2330,8 +2339,9 @@ runLogAdd :: FilePath -> LogAddOptions -> IO ()
 runLogAdd bundlePath LogAddOptions {conceptId, kind, message, date, preview = previewOnly} = do
   entryDate <- maybe todayDate pure date
   targetPath <- resolveLogTarget bundlePath conceptId
-  let absolutePath = bundlePath </> targetPath
-      entry = Log.LogEntry {Log.logKind = Just kind, Log.logText = message}
+  absolutePath <- tryBundleIo targetPath (requireBundlePath bundlePath targetPath) >>= either (dieText . renderBundleError) pure
+  let entry = Log.LogEntry {Log.logKind = Just kind, Log.logText = message}
+      refuse :: Text -> IO a
       refuse reason = dieText ("log: refusing to update " <> Text.pack absolutePath <> ": " <> reason <> ". No log content was written.")
   exists <- doesFileExist absolutePath
   original <-
@@ -2340,6 +2350,7 @@ runLogAdd bundlePath LogAddOptions {conceptId, kind, message, date, preview = pr
         bytes <- Bytes.readFile absolutePath
         Just <$> either (\_ -> refuse "log is not valid UTF-8") pure (Text.Encoding.decodeUtf8' bytes)
       else pure Nothing
+  when (maybe False hasFrontmatterFence original) (refuse "log.md must not have YAML frontmatter")
   updated <- either refuse pure (Log.insertLogEntry entryDate entry (fromMaybe (Log.serializeLog (emptyLogFor targetPath)) original))
   if previewOnly
     then Bytes.putStr (Text.Encoding.encodeUtf8 (Log.renderLogDiff absolutePath original updated))
@@ -3685,7 +3696,9 @@ renderValidationErrorText = \case
   MissingRequiredField fieldName -> "missing required field: " <> fieldName
   FieldMustBeNonEmptyText fieldName -> "field must be non-empty text: " <> fieldName
   MissingRecommendedField fieldName -> "missing recommended field: " <> fieldName
-  FieldMustBeListOfText fieldName -> "field must be a list of text values: " <> fieldName
+  FieldMustBeListOfText fieldName -> "field must be text or a list of text values: " <> fieldName
+  FamilyEntryMissing family entryIndex keys ->
+    family <> " entry " <> Text.pack (show entryIndex) <> " is missing " <> Text.intercalate ", " keys
   MissingGeneratedField -> "missing generated field (or legacy timestamp)"
   GeneratedMustHaveActor -> "generated must carry a by actor"
   SourceMissingResource entryIndex -> "sources entry is missing resource: index " <> Text.pack (show entryIndex)
@@ -3817,7 +3830,7 @@ renderComputation bundleRoot concept =
     [ComputationFile rawPath] ->
       case classifyPathReference (conceptIdOf concept) rawPath of
         BundlePath target -> do
-          let absolutePath = bundleRoot </> target
+          absolutePath <- tryBundleIo target (requireBundlePath bundleRoot target) >>= either (dieText . renderBundleError) pure
           exists <- doesFileExist absolutePath
           unless exists $
             dieText (conceptPrefix <> "computation names " <> Text.pack target <> ", which the bundle does not hold")
@@ -3914,6 +3927,7 @@ renderBundleError :: BundleError -> Text
 renderBundleError = \case
   InvalidConceptPath path error_ -> Text.pack path <> ": " <> renderConceptIdParseError error_
   InvalidConceptDocument path error_ -> Text.pack path <> ": " <> renderDocumentParseError error_
+  InvalidReservedFile path message -> Text.pack path <> ": " <> message
   BundleIoError path message -> Text.pack path <> ": " <> message
 
 renderConceptIdError :: Text -> ConceptIdError -> Text

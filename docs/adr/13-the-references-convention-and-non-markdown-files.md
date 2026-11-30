@@ -1,16 +1,31 @@
 ---
 type: Architecture Decision Record
 title: The `references/` convention and non-Markdown files
-description: Confirm that a Markdown file under `references/` is an ordinary concept that must carry a `type`, endorsing existing behavior rather than changing it.
+description: Apply a shared concept classifier and filesystem boundary to Markdown documents and assets throughout a bundle.
 generated:
-  by: claude/sonnet-5
-  at: "2026-08-01T20:32:42Z"
+  by: codex-cli/gpt-6.2-sol
+  at: "2026-11-30T21:54:14Z"
 docId: ADR-13
 status: Accepted
 date: 2026-08-01
 ---
 
 # ADR 13: The `references/` convention and non-Markdown files
+
+## OKF v0.3 update
+
+The same membership rules apply throughout the directory tree. A non-reserved
+Markdown file contributes a concept when it declares a nonempty textual
+`type`. The bundle reader retains untyped Markdown with its relative path
+and parsed mapping for diagnostics and explicit house profile validation.
+Malformed frontmatter remains a parse failure. Reserved indexes and logs
+have their own structural checks. A path field may target a visible file
+in the inventory independently of its concept membership.
+
+Readers and writers operate on visible regular files and real directories
+below the selected root. They skip descendant symbolic links, including
+directory aliases and dangling links, and check each direct write target
+before opening it. The caller may select a root through its own path alias.
 
 ## Context
 
@@ -51,7 +66,7 @@ format stays permissive and house conventions live in house profiles.
 validation receives parsed values and no filesystem handle.
 
 
-## Decision
+## Original v0.2 decision
 
 **A Markdown file under `references/` is an ordinary concept and must carry a
 `type`.** okf changes nothing here; the decision is to endorse the existing

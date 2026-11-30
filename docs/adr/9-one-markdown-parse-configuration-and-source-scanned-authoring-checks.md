@@ -1,16 +1,23 @@
 ---
 type: Architecture Decision Record
 title: One Markdown parse configuration, and authoring checks read source text
-description: Route every Markdown body parse through one shared `markdownOptions` list, and read authoring checks from source text rather than parsed output.
+description: Use one CommonMark, GFM table and footnote parser for all bundle inspection and retain source text for authoring checks.
 generated:
-  by: claude/sonnet-5
-  at: "2026-08-01T04:32:30Z"
+  by: codex-cli/gpt-6.2-sol
+  at: "2026-11-30T21:54:14Z"
 docId: ADR-9
 status: Accepted
 date: 2026-07-31
 ---
 
 # ADR 9: One Markdown parse configuration, and authoring checks read source text
+
+## OKF v0.3 update
+
+All Markdown inspectors use `Okf.Markdown.parseMarkdown` with GFM tables and
+footnotes enabled. This includes link extraction from table cells and
+inspection of reserved files. Source-based authoring checks still read the
+original Markdown where the tree cannot represent the syntax as written.
 
 ## Context
 
@@ -59,7 +66,7 @@ constructed. Nor would rendering to HTML and scraping the emitted `id="fn-…"`
 attributes, which reads the same tree.
 
 
-## Decision
+## Original v0.2 decision
 
 **One shared option list.** `Okf.Markdown.markdownOptions` is the single
 `[CMarkOption]` every body parse uses. All three existing call sites route

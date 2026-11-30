@@ -58,7 +58,7 @@ import System.Environment (getArgs, getExecutablePath, lookupEnv, setEnv, unsetE
 import System.Exit (ExitCode (..), exitFailure)
 import System.FilePath (normalise, takeDirectory, takeFileName, (</>))
 import System.IO (Handle, IOMode (..), hClose, hFlush, stderr, stdout, withFile)
-import System.IO.Temp (createTempDirectory)
+import System.IO.Temp (createTempDirectory, withSystemTempDirectory)
 import System.Process (readProcessWithExitCode)
 import System.Timeout (timeout)
 
@@ -89,6 +89,7 @@ runTests = do
   profileDiscoveryListing <- testProfileDiscoveryListing
   profilePickerExitCodes <- testProfilePickerExitCodes
   effectiveProfileSources <- testEffectiveProfileSources
+  mixedBundle <- testMixedBundleValidation
   logAddWrites <- testLogAddWritesFile
   logAddPreserves <- testLogAddPreservesHistory
   logAddPreview <- testLogAddPreview
@@ -138,7 +139,8 @@ runTests = do
   conceptMenuOrdering <- testConceptMenuOrdering
   nonAsciiDiagnostics <- testNonAsciiValuesSurviveDiagnostics
   let results =
-        [ nestedClosureCli,
+        [ mixedBundle,
+          nestedClosureCli,
           profileSweepCli,
           productDiscoveryCli,
           fzfCancellation,
@@ -2059,7 +2061,7 @@ testComputationsReportsFixtureBundle =
   assertComputationReport
     ("okf-core" </> "test" </> "fixtures" </> "attested-computation")
     [ "computations/both-computations  bigquery      (no parameters)           (2 computations)  (neither)",
-      "computations/churn              bigquery      year                      inline            executor",
+      "computations/churn              bigquery      (no parameters)           inline            executor",
       "computations/margin             (no runtime)  year (integer, required)  inline            (neither)",
       "computations/no-computation     bigquery      (no parameters)           (no computation)  (neither)",
       "computations/revenue            bigquery      year (integer, required)  inline            executor + attester",
@@ -2589,6 +2591,57 @@ testProfileDocumentDeclaresOkfVersion =
       unless (preserved == declared) $
         putStrLn ("regenerating without --okf-version changed the declaration to " <> show preserved)
       pure (declared == expected && preserved == declared)
+
+testMixedBundleValidation :: IO Bool
+testMixedBundleValidation = withSystemTempDirectory "okf-cli-v03" $ \root -> do
+  let run args = captureStdout (captureHandle stderr (try @ExitCode (withArgs args runCli)))
+      validate = run ["validate", root]
+      concept = "---\ntype: Unfamiliar\ntags: single,tag\n---\n# Concept\n"
+      rootHeader = "---\nokf_version: '0.3'\n---\n"
+  createDirectoryIfMissing True (root </> "nested")
+  createDirectoryIfMissing True (root </> ".hidden")
+  Text.IO.writeFile (root </> "knowledge.md") concept
+  Text.IO.writeFile (root </> ".hidden" </> "hidden.md") concept
+  Text.IO.writeFile (root </> "README.md") "# README\n"
+  Text.IO.writeFile (root </> "SKILL.md") "---\nname: helper\n---\n# Instructions\n"
+  Text.IO.writeFile (root </> "image.png") "asset"
+  Text.IO.writeFile (root </> "log.md") "# Log\n\n## 2026-11-30\n- A plain prose entry.\n"
+  Text.IO.writeFile (root </> "index.md") (rootHeader <> "# Knowledge\n")
+  Text.IO.writeFile (root </> "nested" </> "index.md") "# Nested\n"
+  ((valid, advice), summary) <- validate
+  ((graph, _), graphOutput) <- run ["graph", root]
+  Text.IO.writeFile (root </> "nested" </> "index.md") ""
+  Text.IO.writeFile (root </> "index.md") rootHeader
+  ((headingless, emptyErrors), _) <- validate
+  Text.IO.writeFile (root </> "index.md") (rootHeader <> "# Knowledge\n")
+  Text.IO.writeFile (root </> "nested" </> "index.md") ("---\ntype: Reserved\n---\n# Nested\n")
+  ((nested, nestedErrors), _) <- validate
+  Text.IO.writeFile (root </> "nested" </> "index.md") "# Nested\n"
+  Text.IO.writeFile (root </> "log.md") "---\ntype: Reserved\n---\n# Log\n"
+  ((withHeader, logErrors), _) <- validate
+  Text.IO.writeFile (root </> "log.md") "# Log\n\n## 2026-02-30\n- Entry.\n"
+  ((badDate, dateErrors), _) <- validate
+  Text.IO.writeFile (root </> "broken.md") "---\nextra: [\n---\n"
+  ((malformed, yamlErrors), _) <- validate
+  let passed =
+        valid == Right ()
+          && "OK: 1 concepts (okf_version 0.3)" `Text.isInfixOf` summary
+          && all (`Text.isInfixOf` advice) ["README.md", "SKILL.md", "skipped Markdown"]
+          && graph == Right ()
+          && "knowledge" `Text.isInfixOf` graphOutput
+          && not (any (`Text.isInfixOf` graphOutput) ["README", "SKILL", "hidden"])
+          && headingless == Left (ExitFailure 1)
+          && all (`Text.isInfixOf` emptyErrors) ["index.md must contain a section heading", "nested/index.md"]
+          && nested == Left (ExitFailure 1)
+          && "nested/index.md: a nested index.md must not have YAML frontmatter" `Text.isInfixOf` nestedErrors
+          && withHeader == Left (ExitFailure 1)
+          && "log.md must not have YAML frontmatter" `Text.isInfixOf` logErrors
+          && badDate == Left (ExitFailure 1)
+          && "log.md: log date heading is not YYYY-MM-DD: 2026-02-30" `Text.isInfixOf` dateErrors
+          && malformed == Left (ExitFailure 1)
+          && "broken.md: invalid YAML frontmatter" `Text.isInfixOf` yamlErrors
+  unless passed $ print (valid, advice, summary, graph, graphOutput, emptyErrors, nestedErrors, logErrors, dateErrors, yamlErrors)
+  pure passed
 
 testLogAddWritesFile :: IO Bool
 testLogAddWritesFile = do
@@ -4067,14 +4120,16 @@ testProfileBootstrap =
       logDescriptor <- doesFileExist (logFailure </> "profile.dhall")
       logIndex <- doesFileExist (logFailure </> "index.md")
       logFailureOk <- success "log write recovery" (logResult == Left (ExitFailure 1) && logDescriptor && logIndex)
-      let invalidBundle = root </> "invalid-bundle"
-      createDirectoryIfMissing True invalidBundle
-      Text.IO.writeFile (invalidBundle </> "concept.md") "---\ntitle: Missing type\n---\nBody\n"
-      invalidResult <- run (options invalidBundle)
-      invalidLog <- doesFileExist (invalidBundle </> "log.md")
-      invalidDescriptor <- doesFileExist (invalidBundle </> "profile.dhall")
-      structuralOk <- success "post-write validation" (invalidResult == Left (ExitFailure 1) && invalidLog && invalidDescriptor)
-      pure (and [previewOk, greenOk, dateOk, dateSyntaxOk, directoryOk, danglingOk, danglingBundleOk, fileTargetOk, versionOk, existingOk, invalidOk, mismatchOk, indexFailureOk, logFailureOk, structuralOk])
+      let untypedBundle = root </> "untyped-bundle"
+          readme = "---\ntitle: Adoption notes\n---\nBody\n"
+      createDirectoryIfMissing True untypedBundle
+      Text.IO.writeFile (untypedBundle </> "README.md") readme
+      untypedResult <- run (options untypedBundle)
+      untypedLog <- doesFileExist (untypedBundle </> "log.md")
+      untypedDescriptor <- doesFileExist (untypedBundle </> "profile.dhall")
+      readmeAfter <- Text.IO.readFile (untypedBundle </> "README.md")
+      untypedOk <- success "adoption with untyped Markdown" (untypedResult == Right () && untypedLog && untypedDescriptor && readme == readmeAfter)
+      pure (and [previewOk, greenOk, dateOk, dateSyntaxOk, directoryOk, danglingOk, danglingBundleOk, fileTargetOk, versionOk, existingOk, invalidOk, mismatchOk, indexFailureOk, logFailureOk, untypedOk])
 
 -- A refusal is an error-shaped value, so it cannot be mistaken for an argv
 -- that a consumer may spawn. Keep this compatibility boundary on upgrades.

@@ -21,7 +21,7 @@ import Data.List qualified as List
 import Data.Text qualified as Text
 import Data.Time (Day, defaultTimeLocale, parseTimeM)
 import Numeric (showOct)
-import Okf.Markdown (markdownOptions)
+import Okf.Markdown (parseMarkdown)
 import Okf.Prelude
 
 -- | One parsed @log.md@ file.
@@ -65,7 +65,7 @@ parseLog markdown =
   finish (foldl' step emptyBuild topLevelNodes)
   where
     topLevelNodes =
-      case CMarkGFM.commonmarkToNode markdownOptions [] markdown of
+      case parseMarkdown markdown of
         CMarkGFM.Node _ _ documentChildren -> documentChildren
 
 -- | Render a log deterministically with a trailing newline.
@@ -230,7 +230,7 @@ insertLogEntry dateText entry markdown = do
   -- Parsing the generated fragment also rejects messages that introduce extra
   -- headings or entries. Compare the complete parsed result below to catch an
   -- insertion swallowed by an unclosed code fence or HTML block at EOF.
-  case CMarkGFM.commonmarkToNode markdownOptions [] fragment of
+  case parseMarkdown fragment of
     CMarkGFM.Node _ _ [CMarkGFM.Node _ (CMarkGFM.HEADING 1) _, CMarkGFM.Node _ (CMarkGFM.HEADING 2) _, CMarkGFM.Node _ (CMarkGFM.LIST _) [_]] -> pure ()
     _ -> Left "kind and message must form a single log entry"
   let (offset, insertion) = case List.find ((== dateText) . fst) days of
@@ -258,7 +258,7 @@ insertLogEntry dateText entry markdown = do
     Left "cannot safely insert an entry into this Markdown structure"
   pure result
   where
-    CMarkGFM.Node _ _ nodes = CMarkGFM.commonmarkToNode markdownOptions [] markdown
+    CMarkGFM.Node _ _ nodes = parseMarkdown markdown
     titles = [node | node@(CMarkGFM.Node _ (CMarkGFM.HEADING 1) _) <- nodes]
     dateHeadings = [node | node@(CMarkGFM.Node _ (CMarkGFM.HEADING 2) _) <- nodes]
     headingPosition (CMarkGFM.Node (Just pos) _ _) = Right pos

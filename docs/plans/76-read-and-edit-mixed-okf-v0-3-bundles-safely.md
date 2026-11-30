@@ -22,6 +22,11 @@ provenance:
       at: 2026-11-30T21:33:31Z
       mode: "update"
       note: "Retained untyped validation inputs and added reserved-index, writer and legacy fixture checks."
+    - model: "gpt-6.2-sol"
+      harness: "codex-cli"
+      at: 2026-11-30T21:56:01Z
+      mode: "implement"
+      note: "Implemented bounded mixed-bundle loading and source-aware frontmatter edits."
   reviews:
     - model: "gpt-6.2-astra"
       harness: "codex-cli"
@@ -47,17 +52,27 @@ Readers can open a repository-shaped bundle that contains concepts alongside a R
 ## Progress
 
 
-- [ ] Classify bundle members consistently and contain filesystem access.
-- [ ] Preserve extension data and normalize conformant inputs.
+- [x] (2026-11-30) Classify bundle members and bound filesystem access. The mixed-bundle CLI case and sibling sentinel test passed.
+- [x] (2026-11-30) Preserve extension data and normalize conformant inputs. Both Cabal suites passed, including YAML, source edits, table links and footnote attribution.
 
 
 ## Surprises & Discoveries
 
+The scalar emitter needs a non-null buffer for a zero-length YAML string. The regression fixture now covers preservation of an empty string alongside the YAML 1.2 numeric and boolean cases. See FRIC-7 in `docs/friction-log/`.
+
 
 ## Decision Log
 
+2026-11-30. Use libyaml events for syntax and character spans, then apply YAML 1.2 core scalar rules before projecting to Aeson. Keep source attached to parsed frontmatter so the editor can reuse unchanged text. Bundle walks skip descendant symlinks, and direct targets use the same visible-file policy.
+
 
 ## Outcomes & Retrospective
+
+The candidate CLI read nine Acme Retail concepts from snapshot `527e81a`. A disposable copy with a plain README still validated and returned nine concepts with a path-specific advisory. The ADR and friction bundles also passed strict profile and log enforcement.
+
+Existing house data may assign scalar list members to `sources`. The strict core check still applies the resource requirement to source mappings, while permissive diagnostics report values omitted by the generic projection. The Product Discovery CLI fixture passed with its frozen rules.
+
+FRIC-7 in `docs/friction-log/` was accepted with a regression-tested workaround for encoding empty strings.
 
 
 ## Context and Orientation

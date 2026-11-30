@@ -26,6 +26,11 @@ provenance:
       at: 2026-11-30T21:33:31Z
       mode: "update"
       note: "Aligned resolver milestones, house-profile validation and the migration trust baseline."
+    - model: "gpt-6.2-sol"
+      harness: "codex-cli"
+      at: 2026-11-30T21:44:29Z
+      mode: "implement"
+      note: "Coordinated implementation and acceptance of the v0.3 milestones."
   reviews:
     - model: "gpt-6.2-astra"
       harness: "codex-cli"
@@ -77,7 +82,7 @@ Use these cases to check the scope of implementation. Child plans own the detail
 
 | # | Title | Path | Hard dependencies | Status |
 |---|---|---|---|---|
-| 76 | Read and edit mixed OKF v0.3 bundles safely | [docs/plans/76-read-and-edit-mixed-okf-v0-3-bundles-safely.md](../plans/76-read-and-edit-mixed-okf-v0-3-bundles-safely.md) | None | Not Started |
+| 76 | Read and edit mixed OKF v0.3 bundles safely | [docs/plans/76-read-and-edit-mixed-okf-v0-3-bundles-safely.md](../plans/76-read-and-edit-mixed-okf-v0-3-bundles-safely.md) | None | Complete |
 | 77 | Preserve OKF root index metadata during regeneration | [docs/plans/77-preserve-okf-root-index-metadata-during-regeneration.md](../plans/77-preserve-okf-root-index-metadata-during-regeneration.md) | 76 | Not Started |
 | 78 | Resolve OKF references and build the v0.3 bundle graph | [docs/plans/78-resolve-okf-references-and-build-the-v0-3-bundle-graph.md](../plans/78-resolve-okf-references-and-build-the-v0-3-bundle-graph.md) | 76 | Not Started |
 | 79 | Derive current verification, freshness and lifecycle for OKF v0.3 | [docs/plans/79-derive-current-verification-freshness-and-lifecycle-for-okf-v0-3.md](../plans/79-derive-current-verification-freshness-and-lifecycle-for-okf-v0-3.md) | 76 to start, 78 milestone 1 for milestone 2 | Not Started |
@@ -104,7 +109,7 @@ As implementation changes the decisions, revise the local ADRs about legacy fall
 
 ## Progress
 
-Validated against upstream snapshot `527e81a` and the catalog fixtures on 2026-11-30. All eight children are Not Started. Plan 76 is ready. The final gates are a real v0.3 bundle read/write round trip, catalog validation with the candidate CLI, and a migration of a disposable consumer checkout that is clean on a second run.
+Validated against upstream snapshot `527e81a` and the catalog fixtures on 2026-11-30. Plan 76 passed both Cabal suites and the nine-concept Acme Retail validation with an added README. Plans 77 and 78 are ready. Plans 79–83 remain in the registry dependency order. The final gates are a real v0.3 bundle read/write round trip, catalog validation with the candidate CLI, and a migration of a disposable consumer checkout that is clean on a second run.
 
 ## Surprises & Discoveries
 

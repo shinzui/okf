@@ -3,6 +3,8 @@
 -- section of an OKF v0.2 attested computation.
 module Okf.Markdown
   ( markdownOptions,
+    parseMarkdown,
+    hasSectionHeading,
     FootnoteLabels (..),
     extractFootnoteLabels,
     footnoteLabelsUsed,
@@ -34,12 +36,20 @@ import Okf.Prelude
 -- The cost, accepted deliberately, is that cmark-gfm deletes a footnote
 -- definition nothing cites, so Markdown links inside such a definition no longer
 -- reach the concept graph.
---
--- Extensions stay per call site. They are not uniform: @schemaSectionColumns@ in
--- "Okf.Profile" needs @extTable@ to read a GitHub-flavored table, and the other
--- call sites read neither tables nor any other extension construct.
 markdownOptions :: [CMarkGFM.CMarkOption]
 markdownOptions = [CMarkGFM.optFootnotes]
+
+-- | The bundle Markdown dialect shared by every body inspector.
+parseMarkdown :: Text -> CMarkGFM.Node
+parseMarkdown = CMarkGFM.commonmarkToNode markdownOptions [CMarkGFM.extTable]
+
+hasSectionHeading :: Text -> Bool
+hasSectionHeading source =
+  case parseMarkdown source of
+    CMarkGFM.Node _ _ nodes -> any isHeading nodes
+  where
+    isHeading (CMarkGFM.Node _ (CMarkGFM.HEADING _) _) = True
+    isHeading _ = False
 
 -- | The literal contents of every code block in the first @# Computation@
 -- section of a body, in document order.
@@ -69,7 +79,7 @@ markdownOptions = [CMarkGFM.optFootnotes]
 -- cites is deleted along with its definition, so it is invisible here.
 computationBlocks :: Text -> [Text]
 computationBlocks markdown =
-  let CMarkGFM.Node _ _ topLevel = CMarkGFM.commonmarkToNode markdownOptions [] markdown
+  let CMarkGFM.Node _ _ topLevel = parseMarkdown markdown
    in case dropWhile (not . isComputationHeading) topLevel of
         (CMarkGFM.Node _ (CMarkGFM.HEADING level) _ : rest) ->
           codeBlockLiterals (takeWhile (not . closesSection level) rest)
@@ -235,7 +245,7 @@ codeRegionTest :: Text -> (Int -> Int -> Bool)
 codeRegionTest markdown = \lineNumber column ->
   any (covers lineNumber column) regions
   where
-    regions = collect (CMarkGFM.commonmarkToNode markdownOptions [] markdown)
+    regions = collect (parseMarkdown markdown)
 
     collect (CMarkGFM.Node nodePosition nodeType childNodes) =
       case (nodeType, nodePosition) of

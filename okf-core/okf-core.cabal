@@ -59,6 +59,7 @@ library
   exposed-modules:
     Okf.Actor
     Okf.Bundle
+    Okf.BundlePath
     Okf.ConceptId
     Okf.Discovery
     Okf.Document
@@ -79,24 +80,27 @@ library
     Okf.Trust
     Okf.Validation
 
+  other-modules: Okf.Yaml
   build-depends:
     aeson >=2.2 && <2.4,
     attoparsec >=0.14 && <0.15,
     base >=4.21 && <5,
     bytestring >=0.11 && <0.13,
     cmark-gfm ^>=0.2,
+    conduit >=1.3 && <1.4,
     containers >=0.6 && <0.8,
     dhall >=1.41 && <1.43,
     directory >=1.3 && <1.4,
     filepath >=1.4 && <1.6,
-    frontmatter >=0.1 && <0.2,
     generic-lens >=2.2 && <2.4,
     lens ^>=5.3,
+    libyaml >=0.1.4 && <0.2,
     network-uri >=2.6.4 && <2.7,
     regex-tdfa >=1.3.2 && <1.4,
     scientific >=0.3 && <0.4,
     text ^>=2.1,
     time >=1.12 && <1.15,
+    unix >=2.8 && <2.9,
     vector >=0.13 && <0.14,
     yaml >=0.11 && <0.12,
 

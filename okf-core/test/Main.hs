@@ -2,7 +2,7 @@
 
 module Main (main) where
 
-import Control.Exception (AsyncException (UserInterrupt), bracket, throwIO, try)
+import Control.Exception (AsyncException (UserInterrupt), IOException, bracket, throwIO, try)
 import Data.Aeson (object, toJSON, (.=))
 import Data.Aeson qualified as Aeson
 import Data.Aeson.KeyMap qualified as KeyMap
@@ -57,7 +57,7 @@ import System.Directory
   )
 import System.Exit (exitFailure)
 import System.FilePath (normalise, takeDirectory, (</>))
-import System.IO.Temp (createTempDirectory)
+import System.IO.Temp (createTempDirectory, withSystemTempDirectory)
 import "generic-lens" Data.Generics.Labels ()
 
 main :: IO ()
@@ -77,7 +77,11 @@ main = do
         test "validate permissive profile with only type" testPermissiveValidation,
         test "validate strict profile requiring title description generated" testStrictValidation,
         test "strict validation accepts generated, falls back to timestamp, reports neither" testStrictValidationGeneratedFamily,
-        test "validate rejects tags that are not a string list" testRejectInvalidTags,
+        test "tags accept a scalar and diagnose malformed members" testRejectInvalidTags,
+        test "YAML core scalars, delimiters and source edits" testCoreYamlEdits,
+        test "optional families accept empty and singleton values" testOptionalFamilies,
+        test "tables preserve links and source order does not change attribution" testMixedMarkdownDialect,
+        testIO "bounded bundle readers and writers skip symbolic links" testBoundedBundle,
         test "round-trip preserves semantic frontmatter and body" testRoundTrip,
         test "reject invalid concept id segment" testRejectInvalidConceptId,
         test "convert concept id tables/users to tables/users.md" testConceptIdToFilePath,
@@ -117,7 +121,7 @@ main = do
         testIO "fixture v01 legacy bundle validates strictly through the fallback" testFixtureV01LegacyBundle,
         testIO "fixture graph JSON shape is stable" testFixtureGraphJsonShape,
         testIO "fixture unterminated frontmatter reports parse error" testFixtureUnterminatedFrontmatter,
-        testIO "fixture missing type reports validation error" testFixtureMissingType,
+        testIO "fixture missing type is retained outside the concept list" testFixtureMissingType,
         test "frontmatter builder round-trips through serialize and parse" testFrontmatterBuilderRoundTrip,
         test "serializeDocument emits deterministic key order" testSerializeDeterministicKeyOrder,
         test "serializeDocument orders generated before the superseded timestamp" testSerializeGeneratedBeforeTimestamp,
@@ -450,8 +454,135 @@ testStrictValidationGeneratedFamily = do
 
 testRejectInvalidTags :: Either Text ()
 testRejectInvalidTags = do
-  document <- firstShow (parseDocument "---\ntype: BigQuery Table\ntags: orders\n---\nBody\n")
-  assertEqual [FieldMustBeListOfText "tags"] (validateDocument PermissiveConformance document)
+  document <- firstShow (parseDocument "---\ntype: BigQuery Table\ntags: one,two\n---\nBody\n")
+  cid <- firstShow (parseConceptId "table")
+  assertEqual ["one,two"] (conceptTags (conceptFromDocument cid document))
+  assertEqual [] (optionalFamilyProblems document)
+  malformed <- firstShow (parseDocument "---\ntype: Example\ntags: [one, 42, two]\n---\n")
+  assertEqual ["one", "two"] (conceptTags (conceptFromDocument cid malformed))
+  assertEqual [FieldMustBeListOfText "tags"] (optionalFamilyProblems malformed)
+
+testCoreYamlEdits :: Either Text ()
+testCoreYamlEdits = do
+  let source =
+        Text.intercalate
+          "\r\n"
+          [ "---",
+            "type: Demo",
+            "x-label: '東京' # preserve",
+            "x-core: { on: yes, leading: 012, octal: 0o12, float: .125, exponent: 1.e2, bool: TRUE }",
+            "generated: { by: human:old, at: 2026-11-01, x-source: 'kept' }",
+            "---",
+            "",
+            "# Body",
+            "---"
+          ]
+  doc <- firstShow (parseDocument source)
+  assertEqual source (serializeDocument doc)
+  let expected = Aeson.object ["on" .= ("yes" :: Text), "leading" .= (12 :: Int), "octal" .= (10 :: Int), "float" .= (0.125 :: Double), "exponent" .= (100 :: Int), "bool" .= True]
+  assertEqual (Just expected) (frontmatterLookup "x-core" (doc ^. #frontmatter))
+  let edited = doc & #frontmatter %~ setGenerated (Generated (HumanActor "new") (Just "2026-11-01"))
+  assertEqual (Text.replace "human:old" "\"human:new\"" source) (serializeDocument edited)
+  reparsed <- firstShow (parseDocument (serializeDocument edited))
+  assertEqual edited reparsed
+  for_ ["type: A\ntype: B", "type: A\nx: {a: 1, a: 2}", "type: A\nx: !custom abc"] $ \yaml ->
+    case parseDocument ("---\n" <> yaml <> "\n---\n") of
+      Left (InvalidYaml _) -> Right ()
+      other -> Left ("expected invalid YAML, got " <> Text.pack (show other))
+  let strings = ["true", "1.e2", "012", ".inf", ".125", "0o77", "off", ""] :: [Text]
+      constructed = OKFDocument (setField "x-strings" (toJSON strings) emptyFrontmatter) "Body\n"
+  firstShow (parseDocument (serializeDocument constructed)) >>= assertEqual constructed
+  exact <- firstShow (parseDocument "---\ntype: Example\nx: value---\n---\nbody")
+  assertEqual (Just (String "value---")) (frontmatterLookup "x" (exact ^. #frontmatter))
+  assertEqual (Left UnterminatedFrontmatter) (parseDocument "---\ntype: Example\n--- \n")
+
+testOptionalFamilies :: Either Text ()
+testOptionalFamilies = do
+  conceptId <- firstShow (parseConceptId "example")
+  for_ ["null", "''", "[]"] $ \empty -> do
+    doc <- firstShow (parseDocument (Text.unlines (["---", "type: Example"] <> map (<> (": " <> empty)) ["tags", "sources", "verified", "parameters", "generated"] <> ["---"])))
+    let concept = conceptFromDocument conceptId doc
+    assertEqual [] (conceptTags concept)
+    assertEqual [] (conceptSources concept)
+    assertEqual [] (conceptVerified concept)
+    assertEqual [] (conceptParameters concept)
+    assertEqual Nothing (conceptGenerated concept)
+    assertEqual [] (optionalFamilyProblems doc)
+  doc <- firstShow (parseDocument "---\ntype: Example\nsources: { resource: https://example.com }\nverified: [{by: human:old}, {by: human:new, at: 2026-11-30}]\nparameters: { name: code, type: string }\n---\n")
+  let concept = conceptFromDocument conceptId doc
+  assertEqual ["https://example.com"] (map sourceResource (conceptSources concept))
+  assertEqual [Verification (HumanActor "new") (Just "2026-11-30")] (conceptVerified concept)
+  assertEqual ["code"] (map parameterName (conceptParameters concept))
+  assertEqual [FamilyEntryMissing "verified" 0 ["at"]] (optionalFamilyProblems doc)
+
+testMixedMarkdownDialect :: Either Text ()
+testMixedMarkdownDialect = do
+  cid <- firstShow (parseConceptId "report")
+  target <- firstShow (parseConceptId "details")
+  doc <-
+    firstShow
+      ( parseDocument
+          ( Text.unlines
+              [ "---",
+                "type: Report",
+                "title: Report",
+                "description: An example.",
+                "generated: { by: human:author, at: 2026-11-30 }",
+                "sources:",
+                "  - { id: first, resource: https://example.com/1 }",
+                "  - { id: second, resource: https://example.com/2 }",
+                "---",
+                "",
+                "| Evidence |",
+                "| --- |",
+                "| [Details](details.md) [^first] [^second] |",
+                "",
+                "[^first]: First source.",
+                "[^second]: Second source."
+              ]
+          )
+      )
+  assertEqual [target] (extractConceptLinks (conceptFromDocument cid doc))
+  assertEqual [] (validateDocument StrictAuthoring doc)
+  let reordered = doc & #frontmatter %~ (\fm -> setSources (reverse (readSources fm)) fm)
+  assertEqual [] (validateDocument StrictAuthoring reordered)
+
+testBoundedBundle :: IO (Either Text ())
+testBoundedBundle = withSystemTempDirectory "okf-bounded" $ \root -> do
+  let bundle = root </> "bundle"
+      sibling = root </> "outside"
+      conceptText = "---\ntype: Example\n---\n"
+      sentinel = sibling </> "sentinel.md"
+  createDirectoryIfMissing True (bundle </> ".hidden")
+  createDirectoryIfMissing True sibling
+  Text.IO.writeFile sentinel conceptText
+  Text.IO.writeFile (bundle </> ".hidden" </> "hidden.md") conceptText
+  Text.IO.writeFile (bundle </> "inside.md") conceptText
+  Text.IO.writeFile (bundle </> "README.md") "# README\n"
+  createFileLink sentinel (bundle </> "outside.md")
+  createFileLink (sibling </> "missing.md") (bundle </> "dangling.md")
+  createDirectoryLink sibling (bundle </> "external")
+  createDirectoryLink bundle (bundle </> "cycle")
+  inventoryResult <- walkBundleInventory bundle
+  docsResult <- walkBundleDocuments bundle
+  rendered <- renderBundleIndexes bundle
+  writer <- case (parseConceptId "external/sentinel", parseDocument "---\ntype: Changed\n---\n") of
+    (Right cid, Right doc) -> try @IOException (writeBundle bundle [conceptFromDocument cid doc])
+    _ -> pure (Right ())
+  indexWrite <- writeBundleIndexes bundle
+  outsideIndex <- doesFileExist (sibling </> "index.md")
+  unchanged <- Text.IO.readFile sentinel
+  pure $ do
+    inventory <- firstShow inventoryResult
+    assertEqual ["README.md", "inside.md"] (bundleInventoryFiles inventory)
+    (concepts, untyped) <- firstShow docsResult
+    assertEqual ["inside"] (map (renderConceptId . conceptIdOf) concepts)
+    assertEqual ["README.md"] (map untypedSourcePath untyped)
+    assertEqual (Right ["index.md"]) (map fst <$> rendered)
+    assertEqual (Right ()) indexWrite
+    assertBool "writeBundle should refuse a symbolic-link directory" (case writer of Left _ -> True; Right () -> False)
+    assertBool "index write created a file outside its root" (not outsideIndex)
+    assertEqual conceptText unchanged
 
 testRoundTrip :: Either Text ()
 testRoundTrip = do
@@ -1140,14 +1271,12 @@ testFixtureUnterminatedFrontmatter = do
 testFixtureMissingType :: IO (Either Text ())
 testFixtureMissingType = do
   root <- fixturePath "invalid-missing-type"
-  concepts <- readBundle root
-  pure
-    ( do
-        assertEqual 1 (length concepts)
-        case foldMap (validateDocument PermissiveConformance . conceptDocument) concepts of
-          [MissingRequiredField "type"] -> Right ()
-          other -> Left ("expected missing type error, got " <> Text.pack (show other))
-    )
+  result <- walkBundleDocuments root
+  pure $ do
+    (concepts, untyped) <- firstShow result
+    assertEqual [] concepts
+    assertEqual ["missing-type.md"] (map untypedSourcePath untyped)
+    assertEqual [MissingRequiredField "type"] (foldMap (validateDocument PermissiveConformance . untypedDocument) untyped)
 
 testFrontmatterBuilderRoundTrip :: Either Text ()
 testFrontmatterBuilderRoundTrip = do
@@ -1799,7 +1928,7 @@ testReadVerifiedShapes = do
   -- An entry without the `by` actor is skipped rather than yielding a partial
   -- Verification, mirroring readGenerated.
   partial <- verifiedIn "---\ntype: Recipe\nverified:\n  - { at: 2026-06-25T09:00:00Z }\n  - { by: human:ahormati }\n---\nBody\n"
-  assertEqual [Verification (HumanActor "ahormati") Nothing] partial
+  assertEqual [] partial
   notAMapping <- verifiedIn "---\ntype: Recipe\nverified: human:ahormati\n---\nBody\n"
   assertEqual [] notAMapping
 
@@ -1807,7 +1936,7 @@ testVerifiedRoundTrip :: Either Text ()
 testVerifiedRoundTrip = do
   let verifications =
         [ Verification (HumanActor "ahormati") (Just "2026-06-25T09:00:00Z"),
-          Verification (ProcessActor "finance-nightly") Nothing
+          Verification (ProcessActor "finance-nightly") (Just "2026-06-26T02:00:00Z")
         ]
       original = OKFDocument (setVerified verifications (setType "Recipe" emptyFrontmatter)) "# Demo\n"
       rendered = serializeDocument original
@@ -2203,9 +2332,7 @@ testReadAttestedComputationDegenerateShapes = do
           ]
       )
   assertEqual
-    [ Parameter {parameterName = "year", parameterType = Nothing, parameterRequired = Nothing},
-      Parameter {parameterName = "region", parameterType = Just "string", parameterRequired = Nothing}
-    ]
+    [Parameter {parameterName = "region", parameterType = Just "string", parameterRequired = Nothing}]
     (readParameters partialEntries)
   -- `executor` as a scalar is not a mapping and is not read; a `receipt`
   -- written as a bare string is read as a one-element list, mirroring how §5.2

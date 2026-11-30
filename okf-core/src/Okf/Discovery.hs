@@ -23,10 +23,10 @@ where
 import Control.Exception (IOException, try)
 import Control.Monad (filterM)
 import Data.List qualified as List
-import Data.Text qualified as Text
 import Data.Text.IO qualified as Text.IO
 import Okf.Bundle (isReservedMarkdownFile)
-import Okf.Document (Frontmatter, OKFDocument (..), frontmatterLookup, parseDocument)
+import Okf.BundlePath (BundleEntry (..), listBundleDirectory)
+import Okf.Document (OKFDocument (..), hasConceptType, parseDocument)
 import Okf.Prelude
 import System.Directory (doesDirectoryExist, listDirectory, pathIsSymbolicLink)
 import System.FilePath ((</>))
@@ -88,7 +88,10 @@ discoverBundleRoots DiscoveryOptions {maxDepth, skipDirectories} searchRoot =
 -- | Does this directory look like the top of an OKF bundle?
 directoryQualifiesAsBundleRoot :: FilePath -> IO Bool
 directoryQualifiesAsBundleRoot directory = do
-  entries <- listDirectorySafe directory
+  listed <- try @IOException (listBundleDirectory directory "")
+  let entries = case listed of
+        Left _ -> []
+        Right paths -> [path | BundleFile path <- paths]
   if "index.md" `List.elem` entries
     then pure True
     else anyM isConceptDocument [directory </> entry | entry <- entries, isConceptCandidate entry]
@@ -104,13 +107,7 @@ isConceptDocument path = do
     Left _ -> False
     Right content -> case parseDocument content of
       Left _ -> False
-      Right OKFDocument {frontmatter} -> hasNonEmptyType frontmatter
-
-hasNonEmptyType :: Frontmatter -> Bool
-hasNonEmptyType frontmatter =
-  case frontmatterLookup "type" frontmatter of
-    Just (String value) -> not (Text.null (Text.strip value))
-    _ -> False
+      Right OKFDocument {frontmatter} -> hasConceptType frontmatter
 
 -- | A directory we may descend into: a real directory, not a symbolic link
 -- (which could form a cycle), and not on the skip list.

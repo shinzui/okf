@@ -3,6 +3,7 @@ module Okf.Validation
   ( ValidationError (..),
     ValidationProfile (..),
     validateDocument,
+    optionalFamilyProblems,
     BundleValidationError (..),
     VersionGate (..),
     versionGate,
@@ -20,7 +21,6 @@ import Data.Aeson.Key qualified as AesonKey
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.List qualified as List
 import Data.Text qualified as Text
-import Data.Vector qualified as Vector
 import Okf.Bundle
   ( BundleInventory,
     Concept,
@@ -63,6 +63,7 @@ data ValidationError
   | FieldMustBeNonEmptyText Text
   | MissingRecommendedField Text
   | FieldMustBeListOfText Text
+  | FamilyEntryMissing Text Int [Text]
   | -- | Neither the OKF v0.2 @generated@ family (§5.2) nor the legacy v0.1
     -- @timestamp@ it supersedes (§13.1) records when the content last changed.
     MissingGeneratedField
@@ -434,11 +435,11 @@ logStaleness concepts logs =
 validateDocument :: ValidationProfile -> OKFDocument -> [ValidationError]
 validateDocument profile document =
   requireNonEmptyText MissingRequiredField "type" document
-    <> optionalListOfText "tags" document
     <> case profile of
       PermissiveConformance -> []
       StrictAuthoring ->
         foldMap (requireNonEmptyText MissingRecommendedField `flip` document) ["title", "description"]
+          <> optionalListOfText "tags" document
           <> requireGenerated document
           <> checkSources document
           <> checkFootnoteAttribution document
@@ -515,32 +516,40 @@ requireOneComputation document@OKFDocument {frontmatter}
 -- such as @all queries in BigQuery project X@.
 checkSources :: OKFDocument -> [ValidationError]
 checkSources OKFDocument {frontmatter} =
-  case frontmatterLookup "sources" frontmatter of
-    Just (Array entries) -> missingResource entries <> duplicateIds entries
-    _ -> []
+  [ SourceMissingResource entryIndex
+  | (entryIndex, Object entry) <- zip [0 ..] (listFieldValues "sources" frontmatter),
+    isNothing (nonEmptyEntryText "resource" entry)
+  ]
+    <> map DuplicateSourceId duplicateIds
   where
-    missingResource entries =
-      [ SourceMissingResource entryIndex
-      | (entryIndex, Object entryFields) <- zip [0 ..] (Vector.toList entries),
-        isNothing (entryTextField "resource" entryFields)
-      ]
-    -- Scoped to one document. §5.1 does not require ids to be unique across a
-    -- bundle, only that a label unambiguously names one entry where it is used.
-    duplicateIds entries =
-      DuplicateSourceId
-        <$> appearingMoreThanOnce
-          [ entryId
-          | Object entryFields <- Vector.toList entries,
-            Just entryId <- [entryTextField "id" entryFields]
-          ]
-    entryTextField key entryFields =
-      case KeyMap.lookup (AesonKey.fromText key) entryFields of
-        Just (String value) | not (Text.null (Text.strip value)) -> Just value
-        _ -> Nothing
-    appearingMoreThanOnce values =
-      List.nub [value | (value, count) <- countOccurrences values, count > (1 :: Int)]
-    countOccurrences values =
-      [(value, length (filter (== value) values)) | value <- List.nub values]
+    ids = [entryId | Object entry <- listFieldValues "sources" frontmatter, Just entryId <- [nonEmptyEntryText "id" entry]]
+    duplicateIds = [entryId | entryId <- List.nub ids, length (filter (== entryId) ids) > 1]
+
+-- | Report ignored optional family members without making a bundle
+-- nonconformant.
+optionalFamilyProblems :: OKFDocument -> [ValidationError]
+optionalFamilyProblems document@OKFDocument {frontmatter} =
+  optionalListOfText "tags" document
+    <> [GeneratedMustHaveActor | isJust (optionalFieldValue "generated" frontmatter), isNothing (readGenerated frontmatter)]
+    <> requiredMembers "verified" ["by", "at"] document
+    <> requiredMembers "parameters" ["name", "type"] document
+    <> requiredMembers "sources" ["resource"] document
+
+requiredMembers :: Text -> [Text] -> OKFDocument -> [ValidationError]
+requiredMembers family required OKFDocument {frontmatter} =
+  [ FamilyEntryMissing family entryIndex missing
+  | (entryIndex, entry) <- zip [0 ..] (listFieldValues family frontmatter),
+    let missing = case entry of
+          Object members -> filter (isNothing . flip nonEmptyEntryText members) required
+          _ -> required,
+    not (null missing)
+  ]
+
+nonEmptyEntryText :: Text -> KeyMap.KeyMap Value -> Maybe Text
+nonEmptyEntryText key members =
+  case KeyMap.lookup (AesonKey.fromText key) members of
+    Just (String value) | not (Text.null (Text.strip value)) -> Just value
+    _ -> Nothing
 
 -- | Strict-mode checks joining the body's footnote labels to @sources@ entry
 -- ids (specification §5.1's per-claim attribution).
@@ -576,10 +585,10 @@ checkSources OKFDocument {frontmatter} =
 -- reject a bundle over optional frontmatter.
 checkFootnoteAttribution :: OKFDocument -> [ValidationError]
 checkFootnoteAttribution OKFDocument {frontmatter, body} =
-  case frontmatterLookup "sources" frontmatter of
+  case optionalFieldValue "sources" frontmatter of
     Nothing -> []
-    Just sourcesValue ->
-      let entryIds = sourceIdsOf sourcesValue
+    Just _ ->
+      let entryIds = sourceIds
           labels = footnoteLabelsUsed (extractFootnoteLabels body)
        in [FootnoteLabelNotInSources label | label <- labels, label `notElem` entryIds]
             <> [ SourceIdNotCited entryId
@@ -592,16 +601,12 @@ checkFootnoteAttribution OKFDocument {frontmatter, body} =
     -- reason 'checkSources' does: 'readSources' drops entries with no
     -- @resource@, and an id the author wrote should still join even when the
     -- entry holding it is separately malformed.
-    sourceIdsOf = \case
-      Array entries ->
-        List.nub
-          [ entryId
-          | Object entryFields <- Vector.toList entries,
-            Just (String rawId) <- [KeyMap.lookup (AesonKey.fromText "id") entryFields],
-            let entryId = Text.strip rawId,
-            not (Text.null entryId)
-          ]
-      _ -> []
+    sourceIds =
+      List.nub
+        [ Text.strip rawId
+        | Object entry <- listFieldValues "sources" frontmatter,
+          Just rawId <- [nonEmptyEntryText "id" entry]
+        ]
 
 -- | Strict-mode check for the OKF v0.2 @generated@ family (specification §5.2).
 --
@@ -615,7 +620,7 @@ checkFootnoteAttribution OKFDocument {frontmatter, body} =
 -- bundle for a missing optional frontmatter field, and @generated@ is optional.
 requireGenerated :: OKFDocument -> [ValidationError]
 requireGenerated document@OKFDocument {frontmatter} =
-  case frontmatterLookup "generated" frontmatter of
+  case optionalFieldValue "generated" frontmatter of
     Nothing
       | hasLegacyTimestamp -> []
       | otherwise -> [MissingGeneratedField]
@@ -637,12 +642,7 @@ requireNonEmptyText missing key OKFDocument {frontmatter} =
 
 optionalListOfText :: Text -> OKFDocument -> [ValidationError]
 optionalListOfText key OKFDocument {frontmatter} =
-  case frontmatterLookup key frontmatter of
-    Nothing -> []
-    Just (Array values)
-      | Vector.all isString values -> []
-      | otherwise -> [FieldMustBeListOfText key]
-    Just _ -> [FieldMustBeListOfText key]
+  [FieldMustBeListOfText key | any (not . isString) (listFieldValues key frontmatter)]
   where
     isString (String _) = True
     isString _ = False

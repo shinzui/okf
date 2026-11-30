@@ -12,7 +12,7 @@ okf_version: "0.2"
 - [The bundle version declaration, and best-effort reading of it](10-okf-version-declaration-and-best-effort-reading.md) - Read the bundle's OKF version declaration from the reserved root `index.md` by path, best-effort, without treating it as a concept.
 - [Growing the profile descriptor language](11-growing-the-profile-descriptor-language.md) - Ship every additive profile-schema change as one frozen generation: a private prior-shape copy, an `upgrade*` lifter, and a fixture-backed test.
 - [Frontmatter path resolution](12-frontmatter-path-resolution.md) - Let a path-valued frontmatter field resolve against any regular file the bundle inventory walks, not only Markdown concepts.
-- [The `references/` convention and non-Markdown files](13-the-references-convention-and-non-markdown-files.md) - Confirm that a Markdown file under `references/` is an ordinary concept that must carry a `type`, endorsing existing behavior rather than changing it.
+- [The `references/` convention and non-Markdown files](13-the-references-convention-and-non-markdown-files.md) - Apply a shared concept classifier and filesystem boundary to Markdown documents and assets throughout a bundle.
 - [okf records computations and never runs them](14-okf-records-computations-and-never-runs-them.md) - Record a computation and the means to check it without ever executing or attesting it, as a normative OKF §10 boundary.
 - [Querying a bundle, and where filter semantics live](15-querying-a-bundle-and-where-filter-semantics-live.md) - Put concept-filter matching semantics in `okf-core`'s `Okf.Query` so every consumer shares one definition of a match.
 - [Per-command agent configuration, config scopes, and who owns vendor flags](16-per-command-agent-configuration-and-config-scopes.md) - Apply project/global two-scope layering only to the `agent` config block, leaving `kit` and `profiles` first-found-wins.
@@ -30,5 +30,4 @@ okf_version: "0.2"
 - [Generated profile documentation](6-generated-profile-documentation.md) - Generate a profile's own documentation as an ordinary cross-linked OKF bundle, one concept per profile and per declared type rule.
 - [OKF v0.1 legacy fallback policy](7-okf-v0-1-legacy-fallback-policy.md) - Read the legacy v0.1 `timestamp` key when `generated` is absent, but let `generated.at` win whenever both are present.
 - [Derived-not-stored trust and credibility](8-derived-not-stored-trust-and-credibility.md) - Compute trust tiers, latest verification, and staleness on read from frontmatter, never store them as a field, cache, or generated output.
-- [One Markdown parse configuration, and authoring checks read source text](9-one-markdown-parse-configuration-and-source-scanned-authoring-checks.md) - Route every Markdown body parse through one shared `markdownOptions` list, and read authoring checks from source text rather than parsed output.
-
+- [One Markdown parse configuration, and authoring checks read source text](9-one-markdown-parse-configuration-and-source-scanned-authoring-checks.md) - Use one CommonMark, GFM table and footnote parser for all bundle inspection and retain source text for authoring checks.

@@ -1,5 +1,8 @@
 # Bundle Update Log
 
+## 2026-11-30
+* **Update**: ADR-9 and ADR-13 record the v0.3 parser dialect, concept membership and filesystem policy.
+
 ## 2026-10-28
 * **Decision**: Record ADR-23 on in-process profile sweeps and behaviour-key erasures.
 * **Update**: Document opt-in nested closure, per-shape effective inspection, and structural compatibility guards in ADR-5, ADR-6, and ADR-11

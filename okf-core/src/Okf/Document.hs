@@ -1,16 +1,23 @@
+{-# LANGUAGE PatternSynonyms #-}
+
 -- | Parsing and serialization for OKF Markdown concept documents.
 module Okf.Document
-  ( Frontmatter (..),
+  ( Frontmatter (Frontmatter, fields),
     OKFDocument (..),
     DocumentParseError (..),
     emptyFrontmatter,
     frontmatterLookup,
     frontmatterKeys,
+    optionalFieldValue,
+    listFieldValues,
+    hasConceptType,
+    hasFrontmatterFence,
     coreFrontmatterFields,
     fieldsIntroducedInV02,
     fieldsSupersededInV02,
     parseDocument,
     serializeDocument,
+    renderDocumentHeader,
 
     -- * OKF v0.2 trust family
     Generated (..),
@@ -68,29 +75,46 @@ where
 import Data.Aeson qualified as Aeson
 import Data.Aeson.Key qualified as AesonKey
 import Data.Aeson.KeyMap qualified as KeyMap
-import Data.Attoparsec.ByteString qualified as Attoparsec
-import Data.ByteString qualified as ByteString
 import Data.Foldable (toList)
-import Data.Frontmatter qualified as Frontmatter
 import Data.List qualified as List
-import Data.Ord (comparing)
+import Data.Maybe (mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text qualified as Text
-import Data.Text.Encoding qualified as Text.Encoding
 import Data.Vector qualified as Vector
-import Data.Yaml qualified as Yaml
-import Data.Yaml.Pretty qualified as YamlPretty
 import Okf.Actor (Actor, parseActor, renderActor)
 import Okf.Markdown (computationBlocks)
 import Okf.Prelude hiding (setField)
+import Okf.Yaml (Located (..), parseYaml, patchYaml, renderYaml)
 
 -- | YAML frontmatter fields. OKF allows producer-defined extension keys, so
 -- values are preserved as Aeson values instead of projected into a closed type.
-newtype Frontmatter = Frontmatter
-  { fields :: KeyMap.KeyMap Value
+data Frontmatter = FrontmatterData !(KeyMap.KeyMap Value) !(Maybe FrontmatterSource)
+  deriving stock (Generic)
+
+-- | Construct or inspect semantic frontmatter. Source metadata is internal.
+pattern Frontmatter :: KeyMap.KeyMap Value -> Frontmatter
+pattern Frontmatter {fields} <- FrontmatterData fields _
+  where
+    Frontmatter fields = FrontmatterData fields Nothing
+
+{-# COMPLETE Frontmatter #-}
+
+data FrontmatterSource = FrontmatterSource
+  { opening :: !Text,
+    yamlText :: !Text,
+    closing :: !Text,
+    separator :: !Text,
+    yamlRoot :: !Located
   }
-  deriving stock (Generic, Eq, Show)
+
+instance Eq Frontmatter where
+  left == right = fields left == fields right
+
+instance Show Frontmatter where
+  showsPrec precedence fm =
+    showParen (precedence > 10) $
+      showString "Frontmatter {fields = " . shows (fields fm) . showString "}"
 
 -- | A Markdown concept document split into frontmatter and body.
 data OKFDocument = OKFDocument
@@ -114,12 +138,37 @@ frontmatterLookup :: Text -> Frontmatter -> Maybe Value
 frontmatterLookup key (Frontmatter rawFields) =
   KeyMap.lookup (AesonKey.fromText key) rawFields
 
+-- | The consumer view of an optional value. Raw fields remain available to
+-- authoring and explicit profile rules.
+optionalFieldValue :: Text -> Frontmatter -> Maybe Value
+optionalFieldValue key fm =
+  case frontmatterLookup key fm of
+    Just Null -> Nothing
+    Just (String "") -> Nothing
+    Just (Array values) | Vector.null values -> Nothing
+    value -> value
+
+-- | Apply the singleton rule without changing the original YAML shape.
+listFieldValues :: Text -> Frontmatter -> [Value]
+listFieldValues key fm =
+  case optionalFieldValue key fm of
+    Nothing -> []
+    Just (Array values) -> Vector.toList values
+    Just value -> [value]
+
 -- | All top-level frontmatter keys in lexical order. Aeson's 'KeyMap.keys'
 -- order depends on its backing representation, so callers must not expose it
 -- directly when deterministic diagnostics matter.
 frontmatterKeys :: Frontmatter -> [Text]
 frontmatterKeys (Frontmatter rawFields) =
   List.sort (map AesonKey.toText (KeyMap.keys rawFields))
+
+-- | Shared concept classifier for discovery and bundle readers.
+hasConceptType :: Frontmatter -> Bool
+hasConceptType fm =
+  case frontmatterLookup "type" fm of
+    Just (String value) -> not (Text.null (Text.strip value))
+    _ -> False
 
 -- | Frontmatter keys understood directly by OKF parsing, validation, and
 -- authoring. Closed profiles always permit these keys even when they are not
@@ -164,37 +213,25 @@ readGenerated frontmatterValue =
 -- be who /confirmed/ it", and the two are independent — "content can change
 -- without re-confirmation, and facts can be re-confirmed without regeneration."
 --
--- @verificationAt@ stays 'Text' for the same two reasons as 'generatedAt': §5.2
--- does not mark @at@ required within an entry, and okf preserves frontmatter
--- values as the producer wrote them so serialization round-trips.
+-- The timestamp stays as text for round-trip fidelity. The reader requires
+-- it, and consumers comparing events interpret it separately.
 data Verification = Verification
   { verificationBy :: !Actor,
     verificationAt :: !(Maybe Text)
   }
   deriving stock (Generic, Eq, Show)
 
--- | Read the OKF v0.2 @verified@ family from frontmatter.
---
--- Handles the two shapes §5.2 permits. A YAML list of mappings yields one
--- 'Verification' per element. A __bare mapping__ yields a one-element list:
--- "Consumers MUST treat a bare mapping as a one-element list", restated in §11's
--- conformance list. Anything else, including an absent key, yields @[]@.
---
--- An entry with no textual @by@ is skipped rather than yielding a partial
--- 'Verification', mirroring 'readGenerated'. An empty result is therefore
--- indistinguishable from an absent key, which is correct: §5.3 keys the
--- unverified tier off the absence of usable verification.
+-- | Normalize a single mapping to a list and skip entries missing @by@ or
+-- @at@. Raw YAML remains available for diagnostics.
 readVerified :: Frontmatter -> [Verification]
 readVerified frontmatterValue =
-  case frontmatterLookup "verified" frontmatterValue of
-    Just (Array entries) -> foldMap (toList . verificationFromValue) entries
-    Just bareMapping -> toList (verificationFromValue bareMapping)
-    Nothing -> []
+  mapMaybe verificationFromValue (listFieldValues "verified" frontmatterValue)
   where
     verificationFromValue = \case
       Object entryFields -> do
         by <- objectText "by" entryFields
-        pure (Verification (parseActor by) (objectText "at" entryFields))
+        occurredAt <- objectText "at" entryFields
+        pure (Verification (parseActor by) (Just occurredAt))
       _ -> Nothing
 
 -- | The OKF v0.2 @status@ lifecycle field (specification §5.4).
@@ -314,9 +351,7 @@ data Source = Source
 -- unpredictable for downstream consumers and would hide a producer mistake.
 readSources :: Frontmatter -> [Source]
 readSources frontmatterValue =
-  case frontmatterLookup "sources" frontmatterValue of
-    Just (Array entries) -> foldMap (toList . sourceFromValue) entries
-    _ -> []
+  mapMaybe sourceFromValue (listFieldValues "sources" frontmatterValue)
   where
     sourceFromValue = \case
       Object entryFields -> do
@@ -376,11 +411,8 @@ attestedComputationType = "Attested Computation"
 -- under @python@. That is why @runtime@ is the field §10.2 marks REQUIRED —
 -- without it a parameter has no meaning.
 --
--- @parameterType@ and @parameterRequired@ are optional even though §10.2 writes
--- every entry as @{ name, type, required }@: that describes the shape rather
--- than marking the members REQUIRED, and §11 forbids rejecting a document for a
--- malformed optional field. @parameterName@ is not optional, because an entry
--- naming no hole is not a parameter at all.
+-- The YAML reader requires both @name@ and @type@. The optional @type@ in
+-- the Haskell constructor is retained for existing in-memory callers.
 data Parameter = Parameter
   { parameterName :: !Text,
     parameterType :: !(Maybe Text),
@@ -437,29 +469,20 @@ readRuntime frontmatterValue =
     Just (String value) -> Just value
     _ -> Nothing
 
--- | Read the @parameters@ list (specification §10.2).
---
--- An entry with no textual @name@ is skipped, exactly as 'readSources' skips an
--- entry with no @resource@: a hole with no name cannot be filled. An absent key,
--- or a value that is not a list, yields @[]@.
---
--- @required@ is read only from a YAML boolean. The string @"true"@ yields
--- 'Nothing', for the same reason 'objectInteger' refuses a numeric string:
--- coercing it would make the field's type unpredictable and hide a producer
--- mistake.
+-- | Normalize a sole parameter mapping and skip entries without both
+-- required textual members. Read @required@ only from YAML booleans.
 readParameters :: Frontmatter -> [Parameter]
 readParameters frontmatterValue =
-  case frontmatterLookup "parameters" frontmatterValue of
-    Just (Array entries) -> foldMap (toList . parameterFromValue) entries
-    _ -> []
+  mapMaybe parameterFromValue (listFieldValues "parameters" frontmatterValue)
   where
     parameterFromValue = \case
       Object entryFields -> do
         name <- objectText "name" entryFields
+        parameterType <- objectText "type" entryFields
         pure
           Parameter
             { parameterName = name,
-              parameterType = objectText "type" entryFields,
+              parameterType = Just parameterType,
               parameterRequired = objectBool "required" entryFields
             }
       _ -> Nothing
@@ -564,7 +587,7 @@ objectInteger key members =
 objectText :: Text -> KeyMap.KeyMap Value -> Maybe Text
 objectText key members =
   case KeyMap.lookup (AesonKey.fromText key) members of
-    Just (String value) -> Just value
+    Just (String value) | not (Text.null (Text.strip value)) -> Just value
     _ -> Nothing
 
 -- | Read a boolean member. Only a YAML boolean qualifies; the string @"true"@
@@ -599,13 +622,13 @@ frontmatterFromFields pairs =
 
 -- | Insert or replace a single frontmatter key.
 setField :: Text -> Value -> Frontmatter -> Frontmatter
-setField key value (Frontmatter rawFields) =
-  Frontmatter (KeyMap.insert (AesonKey.fromText key) value rawFields)
+setField key value (FrontmatterData raw source) =
+  FrontmatterData (KeyMap.insert (AesonKey.fromText key) value raw) source
 
 -- | Delete a frontmatter key if present.
 removeField :: Text -> Frontmatter -> Frontmatter
-removeField key (Frontmatter rawFields) =
-  Frontmatter (KeyMap.delete (AesonKey.fromText key) rawFields)
+removeField key (FrontmatterData raw source) =
+  FrontmatterData (KeyMap.delete (AesonKey.fromText key) raw) source
 
 -- | The common OKF identity fields. @resource@ and @tags@ are intentionally
 -- omitted because they are optional and have distinct shapes; set them with
@@ -656,7 +679,7 @@ setTimestamp value = setField "timestamp" (String value)
 -- @generated@ is a mapping of an actor and a datetime.
 setGenerated :: Generated -> Frontmatter -> Frontmatter
 setGenerated Generated {generatedBy, generatedAt} =
-  setField "generated" (actorMapping generatedBy generatedAt)
+  setRecord "generated" ["by", "at"] (actorMapping generatedBy generatedAt)
 
 -- | Set the OKF v0.2 @verified@ field (specification §5.2).
 --
@@ -664,11 +687,16 @@ setGenerated Generated {generatedBy, generatedAt} =
 -- form on input and 'readVerified' honours that MUST, but writing it would be
 -- pointlessly ambiguous when the list is the specification's primary form.
 setVerified :: [Verification] -> Frontmatter -> Frontmatter
-setVerified verifications =
-  setField "verified" (Array (Vector.fromList (entryValue <$> verifications)))
+setVerified verifications fm =
+  setField "verified" (Array (Vector.fromList (entryValue <$> verifications))) fm
   where
     entryValue Verification {verificationBy, verificationAt} =
-      actorMapping verificationBy verificationAt
+      let new = actorMapping verificationBy verificationAt
+          sameActor = matchesEntry "by" (renderActor verificationBy)
+          sameEvent old = sameActor old && maybe False (\value -> matchesEntry "at" value old) verificationAt
+          originals = listFieldValues "verified" fm
+          original = onlyMatch sameEvent originals <|> onlyMatch sameActor originals
+       in retainUnowned ["by", "at"] original new
 
 -- | Set the OKF v0.2 @status@ field (specification §5.4).
 setStatus :: Status -> Frontmatter -> Frontmatter
@@ -686,12 +714,19 @@ setStaleAfter value = setField "stale_after" (String value)
 -- generated document carries no noise. This is the single place that knows the
 -- shape of a source entry.
 setSources :: [Source] -> Frontmatter -> Frontmatter
-setSources sources =
-  setField "sources" (Array (Vector.fromList (sourceValue <$> sources)))
+setSources sources fm =
+  setField "sources" (Array (Vector.fromList (sourceValue <$> sources))) fm
   where
     sourceValue source =
-      Object
-        ( KeyMap.fromList
+      retainUnowned owned original (Object replacement)
+      where
+        original = onlyMatch (maybe (matchesEntry "resource" (sourceResource source)) (matchesEntry "id") (sourceId source)) (listFieldValues "sources" fm)
+        owned = ["id", "resource", "title", "author", "usage_count", "last_modified", "usage_window"]
+        originalWindow = case original of
+          Just (Object old) -> KeyMap.lookup "usage_window" old
+          _ -> Nothing
+        replacement =
+          KeyMap.fromList
             ( concat
                 [ [(AesonKey.fromText "id", String value) | Just value <- [sourceId source]],
                   [(AesonKey.fromText "resource", String (sourceResource source))],
@@ -699,15 +734,33 @@ setSources sources =
                   [(AesonKey.fromText "author", String (renderActor value)) | Just value <- [sourceAuthor source]],
                   [(AesonKey.fromText "usage_count", Number (fromInteger value)) | Just value <- [sourceUsageCount source]],
                   [(AesonKey.fromText "last_modified", String value) | Just value <- [sourceLastModified source]],
-                  [(AesonKey.fromText "usage_window", usageWindowValue value) | Just value <- [sourceUsageWindow source]]
+                  [("usage_window", retainUnowned ["from", "to"] originalWindow (usageWindowValue value)) | Just value <- [sourceUsageWindow source]]
                 ]
             )
-        )
 
 -- | Set the document-scope @usage_window@ that frames every @usage_count@
 -- (specification §5.1).
 setUsageWindow :: UsageWindow -> Frontmatter -> Frontmatter
-setUsageWindow window = setField "usage_window" (usageWindowValue window)
+setUsageWindow window = setRecord "usage_window" ["from", "to"] (usageWindowValue window)
+
+setRecord :: Text -> [Text] -> Value -> Frontmatter -> Frontmatter
+setRecord key owned replacement fm =
+  setField key (retainUnowned owned (frontmatterLookup key fm) replacement) fm
+
+retainUnowned :: [Text] -> Maybe Value -> Value -> Value
+retainUnowned owned (Just (Object original)) (Object replacement) =
+  Object (KeyMap.union replacement (foldr (KeyMap.delete . AesonKey.fromText) original owned))
+retainUnowned _ _ replacement = replacement
+
+matchesEntry :: Text -> Text -> Value -> Bool
+matchesEntry key expected (Object members) = objectText key members == Just expected
+matchesEntry _ _ _ = False
+
+onlyMatch :: (a -> Bool) -> [a] -> Maybe a
+onlyMatch predicate entries =
+  case filter predicate entries of
+    [entry] -> Just entry
+    _ -> Nothing
 
 usageWindowValue :: UsageWindow -> Value
 usageWindowValue UsageWindow {usageWindowFrom, usageWindowTo} =
@@ -744,30 +797,55 @@ setTags tags = setField "tags" (Array (Vector.fromList (String <$> tags)))
 -- | Parse a Markdown document. A leading @---@ line starts YAML frontmatter;
 -- documents without a leading fence are accepted with empty frontmatter.
 parseDocument :: Text -> Either DocumentParseError OKFDocument
-parseDocument input =
-  let inputBytes = Text.Encoding.encodeUtf8 input
-   in if hasLeadingFrontmatterFence inputBytes
-        then parseFrontmatterDocument inputBytes
-        else Right (OKFDocument emptyFrontmatter input)
+parseDocument input
+  | not (hasFrontmatterFence input) = Right (OKFDocument emptyFrontmatter input)
+  | otherwise =
+      case break ((== "---") . lineText) rest of
+        (_, []) -> Left UnterminatedFrontmatter
+        (yamlLines, close : bodyLines) -> do
+          let yaml = Text.concat yamlLines
+              (gap, contents) = case bodyLines of
+                blank : remaining | Text.null (lineText blank) -> (blank, remaining)
+                _ -> ("", bodyLines)
+          parsed <- first InvalidYaml (parseYaml yaml)
+          case parsed of
+            Just root
+              | Object raw <- yamlValue root ->
+                  Right (OKFDocument (FrontmatterData raw (Just (FrontmatterSource openingLine yaml close gap root))) (Text.concat contents))
+            _ -> Left FrontmatterNotMapping
+  where
+    (openingLine, rest) = splitLine input
+    splitLine text =
+      let (line, suffix) = Text.breakOn "\n" text
+       in if Text.null suffix
+            then (line, [])
+            else (line <> "\n", splitLines (Text.drop 1 suffix))
+    splitLines text
+      | Text.null text = []
+      | otherwise = let (line, lines') = splitLine text in line : lines'
+    lineText line = fromMaybe line (Text.stripSuffix "\r\n" line <|> Text.stripSuffix "\n" line)
 
--- | Serialize to a normalized YAML-frontmatter Markdown document. Frontmatter
--- keys are emitted in a deterministic order ('coreFrontmatterFieldOrder' first,
--- in that fixed order, then every other key in ascending alphabetical order) so
--- regenerating a bundle yields minimal diffs.
+-- | Loaded values keep their source spelling when representable as local
+-- edits. Newly constructed frontmatter has deterministic field ordering.
 serializeDocument :: OKFDocument -> Text
 serializeDocument OKFDocument {frontmatter, body} =
-  Text.unlines ["---", renderedYaml, "---", ""] <> ensureTrailingNewline body
+  header <> lineBreak <> outputBody
   where
-    renderedYaml = renderOrderedYaml frontmatter
+    header = renderDocumentHeader frontmatter
+    lineBreak = if Text.null outputBody || "\n" `Text.isSuffixOf` header then "" else "\n"
+    outputBody = case frontmatter of
+      FrontmatterData _ (Just _) -> body
+      _ -> ensureTrailingNewline body
 
--- | Render frontmatter to YAML with the deterministic OKF key order.
-renderOrderedYaml :: Frontmatter -> Text
-renderOrderedYaml (Frontmatter rawFields) =
-  Text.dropWhileEnd
-    (== '\n')
-    (Text.Encoding.decodeUtf8 (YamlPretty.encodePretty config (Object rawFields)))
+-- | Render just the header, including the separator before the body.
+renderDocumentHeader :: Frontmatter -> Text
+renderDocumentHeader (FrontmatterData raw source) =
+  fromMaybe canonical $ do
+    FrontmatterSource {opening, yamlText, closing, separator, yamlRoot} <- source
+    yaml <- patchYaml okfKeyRank yamlText yamlRoot (Object raw)
+    pure (opening <> yaml <> closing <> separator)
   where
-    config = YamlPretty.setConfCompare (comparing okfKeyRank) YamlPretty.defConfig
+    canonical = "---\n" <> renderYaml okfKeyRank (Object raw) <> "---\n\n"
 
 -- | Sort key for deterministic frontmatter ordering: the core OKF fields come
 -- first in their fixed 'coreFrontmatterFieldOrder'; every other key sorts after
@@ -878,39 +956,13 @@ fieldsIntroducedInV02 =
 fieldsSupersededInV02 :: [Text]
 fieldsSupersededInV02 = ["timestamp"]
 
-parseFrontmatterDocument :: ByteString.ByteString -> Either DocumentParseError OKFDocument
-parseFrontmatterDocument inputBytes =
-  case Attoparsec.parseOnly frontmatterAndBody inputBytes of
-    Left _ -> Left UnterminatedFrontmatter
-    Right (yamlBytes, bodyBytes) -> do
-      parsedYaml <- parseYamlMapping yamlBytes
-      Right (OKFDocument parsedYaml (Text.Encoding.decodeUtf8 (dropSeparatorBlankLine bodyBytes)))
-
-frontmatterAndBody :: Attoparsec.Parser (ByteString.ByteString, ByteString.ByteString)
-frontmatterAndBody =
-  (,)
-    <$> Frontmatter.frontmatter
-    <*> Attoparsec.takeByteString
-
-parseYamlMapping :: ByteString.ByteString -> Either DocumentParseError Frontmatter
-parseYamlMapping yamlBytes =
-  case Yaml.decodeEither' yamlBytes of
-    Left parseException -> Left (InvalidYaml (Text.pack (Yaml.prettyPrintParseException parseException)))
-    Right (Object rawFields) -> Right (Frontmatter rawFields)
-    Right _ -> Left FrontmatterNotMapping
-
 ensureTrailingNewline :: Text -> Text
 ensureTrailingNewline text
   | Text.null text = "\n"
   | Text.isSuffixOf "\n" text = text
   | otherwise = text <> "\n"
 
-hasLeadingFrontmatterFence :: ByteString.ByteString -> Bool
-hasLeadingFrontmatterFence inputBytes =
-  "---\n" `ByteString.isPrefixOf` inputBytes || "---\r\n" `ByteString.isPrefixOf` inputBytes
-
-dropSeparatorBlankLine :: ByteString.ByteString -> ByteString.ByteString
-dropSeparatorBlankLine bodyBytes
-  | "\r\n" `ByteString.isPrefixOf` bodyBytes = ByteString.drop 2 bodyBytes
-  | "\n" `ByteString.isPrefixOf` bodyBytes = ByteString.drop 1 bodyBytes
-  | otherwise = bodyBytes
+-- | Whether the first line is the exact opening delimiter.
+hasFrontmatterFence :: Text -> Bool
+hasFrontmatterFence input =
+  input == "---" || "---\n" `Text.isPrefixOf` input || "---\r\n" `Text.isPrefixOf` input

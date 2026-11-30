@@ -1,5 +1,11 @@
 # Bundle Update Log
 
+## 2026-11-30
+
+* **Update**: FRIC-7 accepted: Keep the workaround local to the scalar emitter and exercise it in the core YAML test.
+
+* **Addition**: FRIC-7 records detour tooling friction with mori://snoyberg/yaml/packages/libyaml: Libyaml aborts when encoding a zero-length scalar
+
 ## 2026-10-29
 * **Update**: FRIC-6 accepted: Accept the documented Nix environment after both test suites and the public-command smoke check pass; clarify the compiler preflight in plan 75.
 * **Addition**: FRIC-6 records detour environment friction with mori://shinzui/okf: Ambient compiler remains below the project minimum

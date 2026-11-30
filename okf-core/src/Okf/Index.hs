@@ -12,13 +12,13 @@ module Okf.Index
     OkfVersion (..),
     VersionDeclaration (..),
     readBundleVersion,
+    checkBundleIndexes,
     parseOkfVersion,
     renderOkfVersion,
     supportedOkfVersion,
   )
 where
 
-import Control.Exception (IOException, try)
 import Data.Aeson.Text qualified as Aeson.Text
 import Data.Char qualified as Char
 import Data.List qualified as List
@@ -27,16 +27,13 @@ import Data.Text qualified as Text
 import Data.Text.IO qualified as Text.IO
 import Data.Text.Lazy qualified as Text.Lazy
 import Okf.Bundle
-import Okf.Document (OKFDocument (..), frontmatterLookup, parseDocument)
+import Okf.BundlePath (BundleEntry (..), listBundleDirectory, requireBundlePath)
+import Okf.Document (OKFDocument (..), frontmatterLookup, hasFrontmatterFence, parseDocument)
+import Okf.Markdown (hasSectionHeading)
 import Okf.Prelude
-import System.Directory
-  ( doesDirectoryExist,
-    doesFileExist,
-    listDirectory,
-  )
+import System.Directory (doesDirectoryExist)
 import System.FilePath ((</>))
 import System.FilePath qualified as FilePath
-import System.IO.Error (ioeGetErrorString)
 import Text.Read (readMaybe)
 
 -- | An OKF format version, written @\<major\>.\<minor\>@ (specification §12).
@@ -103,22 +100,43 @@ parseOkfVersion rawVersion =
 -- 'VersionUnparseable'. The 'Left' is reserved for genuine IO failure.
 readBundleVersion :: FilePath -> IO (Either BundleError VersionDeclaration)
 readBundleVersion root = do
-  let indexPath = root </> "index.md"
-  exists <- doesFileExist indexPath
-  if not exists
-    then pure (Right VersionUndeclared)
-    else do
-      loaded <- try (Text.IO.readFile indexPath)
+  loaded <- readRootIndex root
+  pure (versionFromDocument <$> loaded)
+  where
+    versionFromDocument source =
+      fromMaybe VersionUndeclared $ do
+        text <- source
+        document <- either (const Nothing) Just (parseDocument text)
+        declarationFromValue <$> frontmatterLookup "okf_version" (frontmatter document)
+
+readRootIndex :: FilePath -> IO (Either BundleError (Maybe Text))
+readRootIndex root = tryBundleIo "index.md" $ do
+  exists <- doesDirectoryExist root
+  entries <- if exists then listBundleDirectory root "" else pure []
+  case [path | BundleFile path <- entries, path == "index.md"] of
+    [path] -> Just <$> (requireBundlePath root path >>= Text.IO.readFile)
+    _ -> pure Nothing
+
+-- | Check the structure of every index present in the bounded inventory.
+checkBundleIndexes :: FilePath -> VersionDeclaration -> BundleInventory -> IO [BundleError]
+checkBundleIndexes root declaration inventory =
+  concat <$> traverse check indexes
+  where
+    indexes = filter ((== "index.md") . FilePath.takeFileName) (bundleInventoryFiles inventory)
+    requireHeading =
+      case declaration of
+        VersionDeclared (OkfVersion 0 minor) -> minor >= 3
+        _ -> False
+    check path = do
+      loaded <- tryBundleIo path (requireBundlePath root path >>= Text.IO.readFile)
       pure $ case loaded of
-        Left (exception :: IOException) ->
-          Left (BundleIoError "index.md" (Text.pack (ioeGetErrorString exception)))
-        Right content ->
-          Right $ case parseDocument content of
-            Left _ -> VersionUndeclared
-            Right OKFDocument {frontmatter} ->
-              case frontmatterLookup "okf_version" frontmatter of
-                Nothing -> VersionUndeclared
-                Just value -> declarationFromValue value
+        Left err -> [err]
+        Right source ->
+          case parseDocument source of
+            Left err -> [InvalidConceptDocument path err]
+            Right document ->
+              [InvalidReservedFile path "a nested index.md must not have YAML frontmatter" | path /= "index.md", hasFrontmatterFence source]
+                <> [InvalidReservedFile path "index.md must contain a section heading" | requireHeading, not (hasSectionHeading (body document))]
 
 -- | Read the declared value, accepting both the quoted string form the
 -- specification writes (@okf_version: "0.2"@) and the bare YAML number a
@@ -243,8 +261,12 @@ writeBundleIndexesWith override root = do
   case rendered of
     Left bundleError -> pure (Left bundleError)
     Right indexes -> do
-      mapM_ (\(relativePath, content) -> Text.IO.writeFile (root </> relativePath) content) indexes
-      pure (Right ())
+      checked <- traverse (\(relative, content) -> tryBundleIo relative ((,content) <$> requireBundlePath root relative)) indexes
+      case sequenceA checked of
+        Left err -> pure (Left err)
+        Right targets -> do
+          written <- traverse (\(absolute, content) -> tryBundleIo absolute (Text.IO.writeFile absolute content)) targets
+          pure (() <$ sequenceA written)
 
 -- | Render every @index.md@ file that would be written for a bundle,
 -- preserving any version declaration the root index already carries.
@@ -263,13 +285,15 @@ renderBundleIndexesWith :: Maybe OkfVersion -> FilePath -> IO (Either BundleErro
 renderBundleIndexesWith override root = do
   walked <- walkBundle root
   declared <- readBundleVersion root
-  case (,) <$> walked <*> declared of
-    Left bundleError -> pure (Left bundleError)
-    Right (concepts, declaration) -> do
-      let rootVersion = (renderOkfVersion <$> override) <|> declaredText declaration
-      directories <- indexDirectories root concepts
-      indexes <- mapM (renderDirectoryIndex rootVersion root concepts) directories
-      pure (Right indexes)
+  scanned <- walkBundleInventory root
+  pure $ do
+    concepts <- walked
+    declaration <- declared
+    inventory <- scanned
+    let rootVersion = (renderOkfVersion <$> override) <|> declaredText declaration
+        directories = bundleInventoryDirectories inventory
+        assets = filter ((/= ".md") . FilePath.takeExtension) (bundleInventoryFiles inventory)
+    pure (map (renderDirectoryIndex rootVersion directories assets concepts) directories)
   where
     declaredText = \case
       VersionDeclared version -> Just (renderOkfVersion version)
@@ -280,72 +304,15 @@ renderBundleIndexesWith override root = do
       VersionUnparseable rawVersion -> Just rawVersion
       VersionUndeclared -> Nothing
 
-indexDirectories :: FilePath -> [Concept] -> IO [FilePath]
-indexDirectories root concepts = do
-  discovered <- discoverDirectories root ""
-  let conceptDirectories = List.nub (FilePath.takeDirectory . conceptSourcePath <$> concepts)
-  pure (List.sort (List.nub ("" : discovered <> conceptDirectories)))
-
-discoverDirectories :: FilePath -> FilePath -> IO [FilePath]
-discoverDirectories root relativeDir = do
-  entries <- List.sort <$> listDirectory (root </> relativeDir)
-  fmap concat $
-    mapM
-      ( \entry -> do
-          let relativePath = FilePath.normalise (relativeDir </> entry)
-              absolutePath = root </> relativePath
-          isDirectory <- doesDirectoryExist absolutePath
-          if isDirectory
-            then (relativePath :) <$> discoverDirectories root relativePath
-            else pure []
-      )
-      entries
-
--- | Render one directory's index. The bundle root reaches this twice, once as
--- @\"\"@ and once as @\".\"@, and both normalise to the same @index.md@; only
--- the root carries the version declaration.
-renderDirectoryIndex :: Maybe Text -> FilePath -> [Concept] -> FilePath -> IO (FilePath, Text)
-renderDirectoryIndex rootVersion root concepts relativeDir = do
-  subdirectories <- immediateSubdirectories root relativeDir
-  files <- immediateFiles root relativeDir
-  let immediateConcepts =
-        List.filter
-          (\concept -> FilePath.normalise (FilePath.takeDirectory (conceptSourcePath concept)) == FilePath.normalise relativeDir)
-          concepts
-      indexPath = relativeDir </> "index.md"
-      isBundleRoot = FilePath.normalise indexPath == "index.md"
-      renderFor = if isBundleRoot then renderRootIndexText rootVersion else renderIndex
-  pure (FilePath.normalise indexPath, renderFor subdirectories files immediateConcepts)
-
-immediateSubdirectories :: FilePath -> FilePath -> IO [FilePath]
-immediateSubdirectories root relativeDir = do
-  entries <- List.sort <$> listDirectory (root </> relativeDir)
-  fmap concat $
-    mapM
-      ( \entry -> do
-          isDirectory <- doesDirectoryExist (root </> relativeDir </> entry)
-          pure [entry | isDirectory]
-      )
-      entries
-
--- | The directory's immediate non-concept files, for the @# Files@ section.
---
--- Every @.md@ file is excluded rather than only the concepts: a concept has its
--- own typed section and @index.md@ and @log.md@ are reserved, so listing any of
--- the three here would duplicate or clutter. A name beginning with @.@ is
--- skipped so a stray @.DS_Store@ never lands in a committed index.
-immediateFiles :: FilePath -> FilePath -> IO [FilePath]
-immediateFiles root relativeDir = do
-  entries <- List.sort <$> listDirectory (root </> relativeDir)
-  fmap concat $
-    mapM
-      ( \entry -> do
-          isDirectory <- doesDirectoryExist (root </> relativeDir </> entry)
-          pure
-            [ entry
-            | not isDirectory,
-              FilePath.takeExtension entry /= ".md",
-              not ("." `List.isPrefixOf` entry)
-            ]
-      )
-      entries
+-- | Render one directory using the same bounded tree as the concept reader.
+renderDirectoryIndex :: Maybe Text -> [FilePath] -> [FilePath] -> [Concept] -> FilePath -> (FilePath, Text)
+renderDirectoryIndex rootVersion directories assets concepts relativeDir =
+  (indexPath, renderFor subdirectories files immediateConcepts)
+  where
+    parent = FilePath.normalise relativeDir
+    belongsHere path = FilePath.takeDirectory path == parent
+    subdirectories = [FilePath.takeFileName path | path <- directories, not (null path), belongsHere path]
+    files = [FilePath.takeFileName path | path <- assets, belongsHere path]
+    immediateConcepts = filter (belongsHere . conceptSourcePath) concepts
+    indexPath = relativeDir </> "index.md"
+    renderFor = if null relativeDir then renderRootIndexText rootVersion else renderIndex
