@@ -24,9 +24,11 @@ stale_after: 2026-09-23
 
 # Computation
 
-    SELECT SUM(amount) AS revenue
-    FROM finance.recognized_revenue
-    WHERE fiscal_year = @year
+```sql
+SELECT SUM(amount) AS revenue
+FROM finance.recognized_revenue
+WHERE fiscal_year = @year
+```
 
 The computation binds only the declared `parameters`. Both path-valued contract
 fields are written in specification section 6.2's bundle-relative form, with a

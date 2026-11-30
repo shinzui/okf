@@ -22,9 +22,11 @@ generated:
 
 # Computation
 
-    SELECT SUM(quantity * unit_amount_minor) AS total_minor
-    FROM order_lines
-    WHERE order_id = :order_id
+```sql
+SELECT SUM(quantity * unit_amount_minor) AS total_minor
+FROM order_lines
+WHERE order_id = :order_id
+```
 
 # Notes
 

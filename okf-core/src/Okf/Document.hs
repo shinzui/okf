@@ -86,7 +86,7 @@ import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text
 import Data.Vector qualified as Vector
 import Okf.Actor (Actor, parseActor, renderActor)
-import Okf.Markdown (computationBlocks)
+import Okf.Markdown (computationFences)
 import Okf.Prelude hiding (setField)
 import Okf.Yaml (Located (..), parseYaml, patchYaml, renderYaml)
 
@@ -466,7 +466,7 @@ newtype Attester = Attester {attesterResource :: Maybe Text}
 -- 'Okf.Validation.validateDocument''s job.
 readRuntime :: Frontmatter -> Maybe Text
 readRuntime frontmatterValue =
-  case frontmatterLookup "runtime" frontmatterValue of
+  case optionalFieldValue "runtime" frontmatterValue of
     Just (String value) -> Just value
     _ -> Nothing
 
@@ -484,7 +484,7 @@ readParameters frontmatterValue =
           Parameter
             { parameterName = name,
               parameterType = Just parameterType,
-              parameterRequired = objectBool "required" entryFields
+              parameterRequired = Just (fromMaybe False (objectBool "required" entryFields))
             }
       _ -> Nothing
 
@@ -501,7 +501,7 @@ readParameters frontmatterValue =
 -- Checking that is body inspection and is not done here.
 readComputation :: Frontmatter -> Maybe Text
 readComputation frontmatterValue =
-  case frontmatterLookup "computation" frontmatterValue of
+  case optionalFieldValue "computation" frontmatterValue of
     Just (String value) -> Just value
     _ -> Nothing
 
@@ -570,7 +570,7 @@ data ComputationSource
 readComputationSources :: OKFDocument -> [ComputationSource]
 readComputationSources OKFDocument {frontmatter = documentFrontmatter, body = documentBody} =
   foldMap (pure . ComputationFile) (readComputation documentFrontmatter)
-    <> map ComputationInline (computationBlocks documentBody)
+    <> map ComputationInline (computationFences documentBody)
 
 -- | Read an integral member. Only a YAML integer qualifies: a numeric string
 -- and a fractional number both yield 'Nothing', because aeson's @Integer@

@@ -60,6 +60,7 @@ library
     Okf.Actor
     Okf.Bundle
     Okf.BundlePath
+    Okf.Computation
     Okf.ConceptId
     Okf.Discovery
     Okf.Document

@@ -34,6 +34,7 @@ module Okf.Cli
     ValidateOptions (..),
     bundleListJson,
     computationReport,
+    computationReportWith,
     conceptReport,
     conceptReportJson,
     conceptsProfileDiagnostics,
@@ -130,10 +131,10 @@ import Okf.Cli.ProfileDiscovery
 import Okf.Cli.ProfileSweep (ProfileSweepOptions (..), profileSweepOptionsParser, runProfileSweep)
 import Okf.Cli.ProfileSweep qualified as Sweep
 import Okf.Cli.Version (appVersionWithGit)
+import Okf.Computation
 import Okf.ConceptId
 import Okf.Document
   ( Attester (..),
-    ComputationSource (..),
     DocumentParseError (..),
     Executor (..),
     Frontmatter (..),
@@ -152,7 +153,7 @@ import Okf.Graph (buildGraphWith)
 import Okf.Index
 import Okf.Lifecycle (ReplacementIssue (..), currentKnowledge)
 import Okf.Log qualified as Log
-import Okf.Path (PathResolution (..), resolveFileReference)
+import Okf.Path (PathResolution (..))
 
 -- 'List' and 'Object' are 'Okf.Profile.Cardinality' constructors here; aeson's
 -- same-named 'Value' constructors are reached as 'Aeson.Object' and friends.
@@ -2470,13 +2471,13 @@ runShow ShowOptions {bundlePath, conceptIdText, profilePath, computationOnly, co
     Just rawIdentifier -> do
       resolvedBundle <- resolveBundlePath bundlePath
       concepts <- loadBundleOrExit resolvedBundle
-      let render = if computationOnly then renderComputation resolvedBundle else renderConcept
+      let render = if computationOnly then renderComputation resolvedBundle else renderConcept resolvedBundle
       showConceptByIdentifier render profilePath concepts rawIdentifier
     Nothing -> do
       fzfConfig <- detectFzfConfig
       resolvedBundle <- resolveBundlePathWith fzfConfig bundlePath
       concepts <- loadBundleOrExit resolvedBundle
-      let render = if computationOnly then renderComputation resolvedBundle else renderConcept
+      let render = if computationOnly then renderComputation resolvedBundle else renderConcept resolvedBundle
       selection <- selectConcept fzfConfig conceptOrder resolvedBundle concepts
       case selection of
         ConceptChosen concept -> render concept
@@ -2607,67 +2608,76 @@ sourceSignals window Source {sourceAuthor, sourceUsageCount, sourceLastModified}
 -- with no provenance: an empty report is not an error.
 runComputations :: ComputationsOptions -> IO ()
 runComputations ComputationsOptions {bundlePath} = do
-  resolvedBundle <- resolveBundlePath bundlePath
-  concepts <- loadBundleOrExit resolvedBundle
-  mapM_ Text.IO.putStrLn (computationReport concepts)
+  root <- resolveBundlePath bundlePath
+  concepts <- loadBundleOrExit root
+  (declaration, inventory) <- loadComputationContext root
+  mapM_ Text.IO.putStrLn (computationReportWith declaration inventory concepts)
 
--- | The lines @okf computations@ prints, as data. Pure and separate from
--- 'runComputations' so a test can assert the whole report rather than only the
--- accessors behind it; 'renderProfileDetail' is exported for the same reason.
---
--- Concepts arrive in 'walkBundle' order and keep it. Column widths are computed
--- over the selected rows only, so one unrelated long concept ID elsewhere in the
--- bundle cannot pad this report.
+-- | Report in-memory concepts using the paths available from those concepts.
 computationReport :: [Concept] -> [Text]
 computationReport concepts =
+  computationReportWith VersionUndeclared (bundleInventoryOfConcepts concepts) concepts
+
+-- | Report the selected location and the readiness of each definition in the
+-- actual bundle. The report never asserts a verdict about a run.
+computationReportWith :: VersionDeclaration -> BundleInventory -> [Concept] -> [Text]
+computationReportWith declaration inventory concepts =
   [ Text.intercalate
       "  "
       [ pad idWidth conceptId,
         pad runtimeWidth runtime,
         pad parameterWidth parameters,
-        pad computationWidth computation,
-        contract
+        pad locationWidth location,
+        readiness
       ]
-  | (conceptId, runtime, parameters, computation, contract) <- rows
+  | (conceptId, runtime, parameters, location, readiness) <- rows
   ]
   where
-    rows = computationRow <$> filter isAttestedComputation concepts
+    rows = map computationRow (filter isAttestedComputation concepts)
     widthOf column = maximum (0 : map (Text.length . column) rows)
-    (idWidth, runtimeWidth, parameterWidth, computationWidth) =
+    (idWidth, runtimeWidth, parameterWidth, locationWidth) =
       ( widthOf (\(a, _, _, _, _) -> a),
         widthOf (\(_, b, _, _, _) -> b),
         widthOf (\(_, _, c, _, _) -> c),
         widthOf (\(_, _, _, d, _) -> d)
       )
     pad width cell = cell <> Text.replicate (width - Text.length cell) " "
-    isAttestedComputation concept = conceptType concept == attestedComputationType
     computationRow concept =
-      ( renderConceptId (conceptIdOf concept),
-        fromMaybe "(no runtime)" (conceptRuntime concept),
-        case conceptParameters concept of
-          [] -> "(no parameters)"
-          parameters -> Text.intercalate ", " (renderParameter <$> parameters),
-        computationLocation (conceptComputationSources concept),
-        contractHalves concept
-      )
-    -- Where §10.3 says the computation lives. Naming the count rather than
-    -- picking one of two is the honest answer: a concept offering both is what
-    -- `okf validate --strict` reports, and `okf show --computation` refuses it
-    -- for the same reason.
-    computationLocation = \case
-      [] -> "(no computation)"
-      [ComputationFile rawPath] -> rawPath
-      [ComputationInline _] -> "inline"
-      sources -> "(" <> countPhrase (length sources) "computation" <> ")"
-    -- Which of §10.2's two run-and-check halves the concept declares. Neither is
-    -- REQUIRED, so all four combinations are legitimate and the phrase says which
-    -- one this is rather than passing judgement on it.
-    contractHalves concept =
-      case (isJust (conceptExecutor concept), isJust (conceptAttester concept)) of
-        (True, True) -> "executor + attester"
-        (True, False) -> "executor"
-        (False, True) -> "attester"
-        (False, False) -> "(neither)"
+      let location = locateComputation declaration inventory concept
+          parameters = case conceptParameters concept of
+            [] -> "(no parameters)"
+            items -> Text.intercalate ", " (map renderParameter items)
+       in ( renderConceptId (conceptIdOf concept),
+            fromMaybe "(no runtime)" (conceptRuntime concept),
+            parameters,
+            renderComputationLocation location,
+            declaredContractParts concept <> " | " <> renderComputationReadiness concept location
+          )
+
+loadComputationContext :: FilePath -> IO (VersionDeclaration, BundleInventory)
+loadComputationContext root = (,) <$> loadBundleVersionOrExit root <*> loadBundleInventoryOrExit root
+
+isAttestedComputation :: Concept -> Bool
+isAttestedComputation concept = conceptType concept == attestedComputationType
+
+renderComputationLocation :: Either ComputationIssue LocatedComputation -> Text
+renderComputationLocation = \case
+  Right (InlineComputation _) -> "inline"
+  Right (FileComputation path) -> "file " <> Text.pack path
+  Left (UnusableComputationFile raw _) -> "missing file " <> raw
+  Left _ -> "(missing computation)"
+
+declaredContractParts :: Concept -> Text
+declaredContractParts concept =
+  case ["executor" | isJust (conceptExecutor concept)] <> ["attester" | isJust (conceptAttester concept)] of
+    [] -> "(neither)"
+    declaredParts -> Text.intercalate " + " declaredParts
+
+renderComputationReadiness :: Concept -> Either ComputationIssue LocatedComputation -> Text
+renderComputationReadiness concept location =
+  case missingContractParts concept location of
+    [] -> "eligible definition (run not checked)"
+    missing -> "incomplete: missing " <> Text.intercalate ", " missing
 
 -- | List the concepts a bundle holds, one aligned line each.
 --
@@ -3731,6 +3741,7 @@ renderValidationErrorText = \case
       <> maybe "" (\replacement -> " (use " <> replacement <> ")") (supersededBy fieldName)
   AttestedComputationMissingRuntime ->
     attestedComputationType <> " concepts must declare runtime"
+  AttestedComputationInvalidPath raw -> "computation must be a URI path: " <> renderJsonValue raw
   AttestedComputationHasNoComputation ->
     attestedComputationType
       <> " declares no computation: add a code block under a # Computation heading, or a computation path"
@@ -3775,8 +3786,8 @@ renderLogPreview :: LogFile -> IO ()
 renderLogPreview logFile =
   renderIndexPreview (logSourcePath logFile, Log.serializeLog (logContent logFile))
 
-renderConcept :: Concept -> IO ()
-renderConcept concept = do
+renderConcept :: FilePath -> Concept -> IO ()
+renderConcept root concept = do
   Text.IO.putStrLn ("id: " <> renderConceptId (conceptIdOf concept))
   mapM_
     (\(fieldName, handle) -> Text.IO.putStrLn (fieldName <> ": " <> handle))
@@ -3793,15 +3804,11 @@ renderConcept concept = do
   unless
     (null (conceptParameters concept))
     (Text.IO.putStrLn ("parameters: " <> Text.intercalate ", " (renderParameter <$> conceptParameters concept)))
-  -- Where the computation lives, in both of §10.3's forms. Without the inline
-  -- line a reader cannot tell "carries a computation in its body" from "carries
-  -- none at all". Exactly one line is printed: a concept somehow offering both
-  -- is `okf validate --strict`'s diagnostic, and `okf show` is not a validator.
-  case conceptComputationSources concept of
-    ComputationFile rawPath : _ -> Text.IO.putStrLn ("computation: " <> rawPath)
-    ComputationInline literal : _ ->
-      Text.IO.putStrLn ("computation: inline (" <> countPhrase (length (Text.lines literal)) "line" <> ")")
-    [] -> pure ()
+  when (isAttestedComputation concept) $ do
+    (declaration, inventory) <- loadComputationContext root
+    let location = locateComputation declaration inventory concept
+    Text.IO.putStrLn ("computation: " <> renderComputationLocation location)
+    Text.IO.putStrLn ("contract: " <> renderComputationReadiness concept location)
   traverse_ (Text.IO.putStrLn . ("executor: " <>) . renderExecutor) (conceptExecutor concept)
   traverse_ (Text.IO.putStrLn . ("attester: " <>)) (attesterResource =<< conceptAttester concept)
   traverse_ (Text.IO.putStrLn . ("generated: " <>) . renderGenerated) (conceptGenerated concept)
@@ -3826,73 +3833,27 @@ renderConcept concept = do
   Text.IO.putStrLn ""
   Text.IO.putStr (bodyText concept)
 
--- | Print a concept's computation and nothing else, in whichever of
--- specification §10.3's two forms the producer chose.
---
--- This is the half of §10.5's consumer workflow a caller would otherwise
--- reimplement: "Load the contract from frontmatter and the computation from the
--- body (or the file named by @computation@)". The parenthesis is the expensive
--- part, because it drags in §6.2's path grammar — where a bare
--- @references\/x.sql@ resolves against the concept's own directory rather than
--- the bundle root — and okf already owns that grammar in "Okf.Path".
---
--- Reading a file the bundle holds is not executing anything. §10's boundary is
--- that OKF "records the computation and the means to check it; it does not
--- execute anything itself", which is about running computations rather than
--- about opening files. The IO is CLI-side because @okf-core@ validation is
--- offline by design; see
--- @docs\/adr\/5-compile-profile-rules-before-validation.md@.
---
--- Offering no computation, or more than one, exits non-zero rather than
--- guessing. Printing an arbitrary one of two would answer a question the bundle
--- has not settled.
+-- | Read the sanctioned definition after selecting it against the inventory.
 renderComputation :: FilePath -> Concept -> IO ()
-renderComputation bundleRoot concept =
-  case conceptComputationSources concept of
-    [ComputationInline literal] -> Text.IO.putStr literal
-    [ComputationFile rawPath] -> do
-      inventory <- loadBundleInventoryOrExit bundleRoot
-      declaration <- loadBundleVersionOrExit bundleRoot
-      let resolution = resolveFileReference (flip bundleInventoryMember inventory) (frontmatterReferenceContext declaration) (conceptSourcePath concept) rawPath
-      case resolution of
-        ResolvedInBundle target -> do
-          loaded <- tryBundleIo target (requireBundlePath bundleRoot target >>= Text.IO.readFile)
-          either (dieText . renderBundleError) Text.IO.putStr loaded
-        DanglingInBundle target ->
-          dieText (conceptPrefix <> "computation names " <> Text.pack target <> ", which the bundle does not hold")
-        ResolvedExternal scheme ->
-          dieText
-            ( conceptPrefix
-                <> "computation is a "
-                <> scheme
-                <> " URL; okf has no network access and never fetches a computation"
-            )
-        UnresolvableEscape ->
-          dieText (conceptPrefix <> "computation names a path that climbs above the bundle root")
-        UnresolvableMalformed ->
-          dieText (conceptPrefix <> "computation is not a usable path")
-    [] ->
-      dieText
-        ( conceptPrefix
-            <> "offers no computation: it names no computation path and carries no code block under a # Computation heading"
-        )
-    sources ->
-      dieText
-        ( conceptPrefix
-            <> "offers more than one computation, so okf cannot say which one to run: "
-            <> Text.intercalate " and " (describeSource <$> sources)
-            <> "\nRun okf validate --strict to see this as a diagnostic."
-        )
+renderComputation root concept = do
+  (declaration, inventory) <- loadComputationContext root
+  case locateComputation declaration inventory concept of
+    Right (InlineComputation literal) -> Text.IO.putStr literal
+    Right (FileComputation target) -> do
+      loaded <- tryBundleIo target (requireBundlePath root target >>= Text.IO.readFile)
+      either (dieText . renderBundleError) Text.IO.putStr loaded
+    Left problem -> dieText (renderConceptId (conceptIdOf concept) <> ": " <> describeIssue problem)
   where
-    conceptPrefix = renderConceptId (conceptIdOf concept) <> ": "
-    describeSource = \case
-      ComputationFile rawPath -> "the file " <> rawPath
-      ComputationInline literal ->
-        "an inline block of " <> countPhrase (length (Text.lines literal)) "line"
+    describeIssue = \case
+      NoComputationFence -> "no fenced block in an ATX Computation section"
+      InvalidComputationReference raw -> "computation must be a URI path: " <> renderJsonValue raw
+      UnusableComputationFile raw resolution ->
+        case resolution of
+          DanglingInBundle path -> "computation names " <> Text.pack path <> ", which the bundle does not hold as a file"
+          UnresolvableEscape -> "computation path leaves the bundle: " <> raw
+          ResolvedExternal scheme -> "computation is an external " <> scheme <> " URI: " <> raw
+          _ -> "computation is not a usable file path: " <> raw
 
--- | Render one attested-computation parameter as @\<name\> (\<type\>,
--- required)@, dropping whichever of the two optional members the concept omits
--- (specification §10.2).
 renderParameter :: Parameter -> Text
 renderParameter Parameter {parameterName, parameterType, parameterRequired} =
   parameterName <> if null qualifiers then "" else " (" <> Text.intercalate ", " qualifiers <> ")"

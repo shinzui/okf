@@ -15,9 +15,11 @@ generated:
 
 # Computation
 
-    SELECT SAFE_DIVIDE(churned, started) AS churn
-    FROM finance.customer_cohorts
-    WHERE fiscal_year = @year
+```sql
+SELECT SAFE_DIVIDE(churned, started) AS churn
+FROM finance.customer_cohorts
+WHERE fiscal_year = @year
+```
 
 The one concept here that OKF itself has nothing to say about. It declares the
 `runtime` specification section 10.2 marks REQUIRED, offers exactly one

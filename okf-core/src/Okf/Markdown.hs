@@ -9,6 +9,7 @@ module Okf.Markdown
     extractFootnoteLabels,
     footnoteLabelsUsed,
     computationBlocks,
+    computationFences,
   )
 where
 
@@ -20,6 +21,7 @@ import Data.ByteString.Char8 qualified as ByteString.Char8
 import Data.List qualified as List
 import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text.Encoding
+import Data.Vector qualified as Vector
 import Data.Word (Word8)
 import Okf.Prelude
 
@@ -51,51 +53,45 @@ hasSectionHeading source =
     isHeading (CMarkGFM.Node _ (CMarkGFM.HEADING _) _) = True
     isHeading _ = False
 
--- | The literal contents of every code block in the first @# Computation@
--- section of a body, in document order.
---
--- A /section/ runs from a heading whose text is @computation@, trimmed and
--- compared case-insensitively, to the next heading at the same or a shallower
--- level, or to the end of the document. CommonMark makes every heading and block
--- a sibling, so the boundary is drawn here rather than read off the tree.
--- @schemaSectionColumns@ in "Okf.Profile" is the neighbouring inspector and does
--- /not/ bound its section, which is tolerable for asking whether a schema table
--- exists and is not tolerable here: specification §10.3 counts computations, and
--- a fenced block under a later @# Notes@ heading is not a second one.
---
--- Both spellings of a code block count. Specification §10.3 says "a single
--- fenced code block" and §10.2's own worked example writes an indented one;
--- cmark-gfm reports both as @CODE_BLOCK@ and the tolerant reading is the only
--- one that does not report the specification's own example as broken.
---
--- Unlike 'extractFootnoteLabels' this reads the parse tree rather than the
--- source text, and that is deliberate rather than an oversight of
--- @docs\/adr\/9-one-markdown-parse-configuration-and-source-scanned-authoring-checks.md@.
--- That record's rule is that a check catching an author's /mistake/ must read
--- what the author wrote, because the tree erases unresolvable syntax. "Is there
--- a code block under this heading" is a question about structure, which is
--- exactly what the tree records. The one erasure that reaches this function is
--- the ADR's accepted cost: a code block inside a footnote definition nothing
--- cites is deleted along with its definition, so it is invisible here.
+-- | Inspect legacy Markdown blocks, including indented code and setext
+-- headings, for callers that need the original source inspection behavior.
 computationBlocks :: Text -> [Text]
-computationBlocks markdown =
-  let CMarkGFM.Node _ _ topLevel = parseMarkdown markdown
-   in case dropWhile (not . isComputationHeading) topLevel of
+computationBlocks = computationBlocksWith False
+
+-- | Read fenced blocks in the first ATX Computation section, in source order.
+-- The parse tree supplies the section boundaries and code literals. Its source
+-- positions identify the heading and code block syntax that produced them.
+computationFences :: Text -> [Text]
+computationFences = computationBlocksWith True
+
+computationBlocksWith :: Bool -> Text -> [Text]
+computationBlocksWith requireFences markdown =
+  case parseMarkdown markdown of
+    CMarkGFM.Node _ _ topLevel ->
+      case dropWhile (not . isComputationHeading) topLevel of
         (CMarkGFM.Node _ (CMarkGFM.HEADING level) _ : rest) ->
-          codeBlockLiterals (takeWhile (not . closesSection level) rest)
+          [ literal
+          | node@(CMarkGFM.Node _ (CMarkGFM.CODE_BLOCK _ literal) _) <- takeWhile (not . closesSection level) rest,
+            not requireFences || hasSourcePrefix ["```", "~~~"] node
+          ]
         _ -> []
   where
-    isComputationHeading (CMarkGFM.Node _ (CMarkGFM.HEADING _) inner) =
-      Text.toLower (Text.strip (inlineText inner)) == "computation"
+    isComputationHeading node@(CMarkGFM.Node _ (CMarkGFM.HEADING _) inner)
+      | requireFences = Text.strip (inlineText inner) == "Computation" && hasSourcePrefix ["#"] node
+      | otherwise = Text.toLower (Text.strip (inlineText inner)) == "computation"
     isComputationHeading _ = False
 
-    -- A smaller level is a shallower heading, so @## @ inside a @# @ section
-    -- keeps the section open and the next @# @ closes it.
     closesSection level (CMarkGFM.Node _ (CMarkGFM.HEADING other) _) = other <= level
     closesSection _ _ = False
 
-    codeBlockLiterals nodes =
-      [literal | CMarkGFM.Node _ (CMarkGFM.CODE_BLOCK _ literal) _ <- nodes]
+    sourceLines = Vector.fromList (Text.lines markdown)
+    hasSourcePrefix prefixes (CMarkGFM.Node (Just sourcePosition) _ _) =
+      case sourceLines Vector.!? (CMarkGFM.startLine sourcePosition - 1) of
+        Just line ->
+          let (indent, source) = Text.span (== ' ') line
+           in Text.length indent <= 3 && any (`Text.isPrefixOf` source) prefixes
+        Nothing -> False
+    hasSourcePrefix _ _ = False
 
 -- | Concatenate all @TEXT@ and @CODE@ literals under a node list, recursively.
 inlineText :: [CMarkGFM.Node] -> Text

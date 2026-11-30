@@ -14,9 +14,11 @@ generated:
 
 # Computation
 
-    SELECT SAFE_DIVIDE(gross_profit, revenue) AS margin
-    FROM finance.income_statement
-    WHERE fiscal_year = @year
+```sql
+SELECT SAFE_DIVIDE(gross_profit, revenue) AS margin
+FROM finance.income_statement
+WHERE fiscal_year = @year
+```
 
 Declares no `runtime`, which specification section 10.2 marks REQUIRED for this
 type. This is the one concept in the bundle strict validation reports, and it

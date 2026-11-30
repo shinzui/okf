@@ -2,6 +2,9 @@
 
 ## 2026-11-30
 
+* **Update**: ADR-14 records file-first computation inspection and the eligibility boundary.
+
+
 * **Update**: ADR-8 records current verification, timestamp comparisons and lifecycle selection.
 
 

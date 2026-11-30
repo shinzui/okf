@@ -22,6 +22,11 @@ provenance:
       at: 2026-11-30T21:33:31Z
       mode: "update"
       note: "Bound file selection to the resolver milestone and covered empty declarations and directory targets."
+    - model: "gpt-6.2-sol"
+      harness: "codex-cli"
+      at: 2026-11-30T22:29:23Z
+      mode: "implement"
+      note: "Implemented shared file-first computation location and structural contract reporting."
   reviews:
     - model: "gpt-6.2-astra"
       harness: "codex-cli"
@@ -47,8 +52,8 @@ An author can inspect the exact sanctioned computation selected by the format, a
 ## Progress
 
 
-- [ ] Select the file or first qualifying inline fence.
-- [ ] Report valid parameters and missing contract parts consistently.
+- [x] (2026-11-30) Select the declared file or first ATX-section fence. Both suites passed with precedence, boundary, unusable path and empty-value fixtures.
+- [x] (2026-11-30) Default required to false, skip incomplete parameters, and report structural eligibility independently from run evidence.
 
 
 ## Surprises & Discoveries
@@ -58,6 +63,8 @@ An author can inspect the exact sanctioned computation selected by the format, a
 
 
 ## Outcomes & Retrospective
+
+Acme Retail listed both declared computations, and inspecting revenue-ytd printed its first fenced definition. CLI regressions covered an off-directory concept, missing and directory targets, an escaping path, indented and setext input, and extra fences under strict validation. No runtime operation was needed.
 
 
 ## Context and Orientation

@@ -91,6 +91,7 @@ runTests = do
   effectiveProfileSources <- testEffectiveProfileSources
   mixedBundle <- testMixedBundleValidation
   trustAndLifecycle <- testTrustAndLifecycle
+  computationLocator <- testComputationLocator
   logAddWrites <- testLogAddWritesFile
   logAddPreserves <- testLogAddPreservesHistory
   logAddPreview <- testLogAddPreview
@@ -142,6 +143,7 @@ runTests = do
   let results =
         [ mixedBundle,
           trustAndLifecycle,
+          computationLocator,
           nestedClosureCli,
           profileSweepCli,
           productDiscoveryCli,
@@ -2068,12 +2070,12 @@ testComputationsReportsFixtureBundle :: IO Bool
 testComputationsReportsFixtureBundle =
   assertComputationReport
     ("okf-core" </> "test" </> "fixtures" </> "attested-computation")
-    [ "computations/both-computations  bigquery      (no parameters)           (2 computations)  (neither)",
-      "computations/churn              bigquery      (no parameters)           inline            executor",
-      "computations/margin             (no runtime)  year (integer, required)  inline            (neither)",
-      "computations/no-computation     bigquery      (no parameters)           (no computation)  (neither)",
-      "computations/revenue            bigquery      year (integer, required)  inline            executor + attester",
-      "computations/two-blocks         bigquery      (no parameters)           (2 computations)  (neither)"
+    [ "computations/both-computations bigquery (no parameters) file references/queries/revenue.sql (neither) | incomplete: missing attester",
+      "computations/churn bigquery (no parameters) inline executor | incomplete: missing attester",
+      "computations/margin (no runtime) year (integer, required) inline (neither) | incomplete: missing runtime, attester",
+      "computations/no-computation bigquery (no parameters) (missing computation) (neither) | incomplete: missing attester, computation",
+      "computations/revenue bigquery year (integer, required) inline executor + attester | eligible definition (run not checked)",
+      "computations/two-blocks bigquery (no parameters) inline (neither) | incomplete: missing attester"
     ]
 
 -- | @okf computations@ over the shipped example, whose twenty-two concepts
@@ -2083,7 +2085,7 @@ testComputationsReportsExampleBundle :: IO Bool
 testComputationsReportsExampleBundle =
   assertComputationReport
     ("examples" </> "ddd-ordering")
-    ["computations/order-total  postgres  order_id (uuid, required)  inline  executor + attester"]
+    ["computations/order-total postgres order_id (uuid, required) inline executor + attester | eligible definition (run not checked)"]
 
 -- | @okf concepts@ with no filters over the concept-filter fixture bundle: one
 -- row per concept, three columns, sorted by concept ID. The column widths are
@@ -2459,12 +2461,14 @@ assertComputationReport :: FilePath -> [Text.Text] -> IO Bool
 assertComputationReport relativeBundle expected =
   withRepositoryPath ("okf computations over " <> relativeBundle) relativeBundle $ \bundleRoot -> do
     walked <- walkBundle bundleRoot
-    case walked of
+    inventory <- walkBundleInventory bundleRoot
+    version <- readBundleVersion bundleRoot
+    case computationReportWith <$> version <*> inventory <*> walked of
       Left bundleError -> do
         putStrLn ("failed to walk " <> relativeBundle <> ": " <> show bundleError)
         pure False
-      Right concepts -> do
-        let actual = computationReport concepts
+      Right report -> do
+        let actual = map Text.unwords (map Text.words report)
         unless (actual == expected) $
           putStrLn
             ( "unexpected okf computations report for "
@@ -2600,6 +2604,66 @@ testProfileDocumentDeclaresOkfVersion =
         putStrLn ("regenerating without --okf-version changed the declaration to " <> show preserved)
       regenerated <- Text.IO.readFile (destination </> "index.md")
       pure (declared == expected && preserved == declared && header `Text.isPrefixOf` regenerated)
+
+testComputationLocator :: IO Bool
+testComputationLocator = withSystemTempDirectory "okf-computation-v03" $ \root -> do
+  let fixture = root </> "metrics" </> "measure.md"
+      asset = root </> "metrics" </> "sanctioned.sql"
+      useBody extra markdown =
+        Text.IO.writeFile fixture ("---\ntype: Attested Computation\n" <> extra <> "---\n" <> markdown)
+      run args = captureStdout (captureHandle stderr (try @ExitCode (withArgs args runCli)))
+      inspect = run ["show", root, "metrics/measure", "--computation"]
+      oneFence = "### Computation\n\n    SELECT 'indent';\n\n~~~sql\nSELECT 'first';\n~~~\n"
+      twoFences = oneFence <> "\n```sql\nSELECT 'other';\n```\n"
+      single = "runtime: postgres\nparameters: { name: id, type: uuid }\nattester: { resource: /checker.py }\n"
+  createDirectoryIfMissing True (root </> "metrics")
+  Text.IO.writeFile asset "SELECT 'file';\n"
+  useBody ("computation: sanctioned.sql\n" <> single) twoFences
+  ((file, _), fileOutput) <- inspect
+  removeFile asset
+  ((missing, fileError), _) <- inspect
+  createDirectoryIfMissing True asset
+  ((directory, _), directoryOutput) <- inspect
+  sources <- forM ["", "computation: null\n", "computation: ''\n", "computation: []\n"] $ \emptyValue -> do
+    useBody (emptyValue <> single) twoFences
+    inspect
+  let rejectedMarkdown =
+        [ "### Computation\n\n    SELECT 'indent';\n",
+          "Computation\n-----------\n\n```sql\nSELECT 1;\n```\n",
+          "### Computation\n\n### Next section\n\n```sql\nSELECT 2;\n```\n"
+        ]
+  rejected <- forM rejectedMarkdown $ \markdown -> do
+    useBody single markdown
+    inspect
+  useBody "computation: ../../outside.sql\n" oneFence
+  ((escaped, _), outsideOutput) <- inspect
+  useBody "parameters: { name: missingType }\n" oneFence
+  ((validation, advice), _) <- run ["validate", root]
+  ((listing, _), computationOutput) <- run ["computations", root]
+  useBody single twoFences
+  ((complete, _), completeOutput) <- run ["computations", root]
+  ((strictResult, strictErrors), _) <- run ["validate", root, "--strict"]
+  let passed =
+        file == Right ()
+          && fileOutput == "SELECT 'file';\n"
+          && missing == Left (ExitFailure 1)
+          && "sanctioned.sql" `Text.isInfixOf` fileError
+          && directory == Left (ExitFailure 1)
+          && Text.null directoryOutput
+          && all (\((status, _), output) -> status == Right () && output == "SELECT 'first';\n") sources
+          && all (\((status, _), output) -> status == Left (ExitFailure 1) && Text.null output) rejected
+          && escaped == Left (ExitFailure 1)
+          && Text.null outsideOutput
+          && validation == Right ()
+          && "parameters entry 0 is missing type" `Text.isInfixOf` advice
+          && listing == Right ()
+          && "incomplete: missing runtime, attester" `Text.isInfixOf` computationOutput
+          && complete == Right ()
+          && all (`Text.isInfixOf` completeOutput) ["metrics/measure", "id (uuid, optional)", "eligible definition (run not checked)"]
+          && strictResult == Left (ExitFailure 1)
+          && "2 code blocks" `Text.isInfixOf` strictErrors
+  unless passed $ print (fileOutput, fileError, sources, rejected, advice, computationOutput, completeOutput, strictErrors)
+  pure passed
 
 testTrustAndLifecycle :: IO Bool
 testTrustAndLifecycle = withSystemTempDirectory "okf-trust-v03" $ \root -> do

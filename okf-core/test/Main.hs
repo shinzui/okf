@@ -2486,7 +2486,9 @@ attestedComputationFixtureDocument =
       "",
       "# Computation",
       "",
-      "    SELECT SUM(amount) AS revenue FROM finance.recognized_revenue WHERE fiscal_year = @year"
+      "```sql",
+      "SELECT SUM(amount) AS revenue FROM finance.recognized_revenue WHERE fiscal_year = @year",
+      "```"
     ]
 
 -- | The five §10.2 contract fields read off the specification's own worked
@@ -2571,7 +2573,7 @@ testReadAttestedComputationDegenerateShapes = do
           ]
       )
   assertEqual
-    [Parameter {parameterName = "region", parameterType = Just "string", parameterRequired = Nothing}]
+    [Parameter {parameterName = "region", parameterType = Just "string", parameterRequired = Just False}]
     (readParameters partialEntries)
   -- `executor` as a scalar is not a mapping and is not read; a `receipt`
   -- written as a bare string is read as a one-element list, mirroring how §5.2
@@ -2688,7 +2690,7 @@ testReadComputationSources = do
   onMetric <-
     firstShow
       ( parseDocument
-          (Text.unlines ["---", "type: Metric", "---", "", "# Computation", "", "    SELECT 1"])
+          (Text.unlines ["---", "type: Metric", "---", "", "# Computation", "", "```sql", "SELECT 1", "```"])
       )
   assertEqual [ComputationInline "SELECT 1\n"] (readComputationSources onMetric)
 
@@ -2726,7 +2728,7 @@ testValidateAttestedComputationRuntime = do
               "generated: { by: human:you, at: 2026-08-01T00:00:00Z }"
             ]
               <> extraLines
-              <> ["---", "", "# Computation", "", "    SELECT 1"]
+              <> ["---", "", "# Computation", "", "```sql", "SELECT 1", "```"]
           )
   -- A complete contract is clean under both profiles.
   complete <- errorsFor StrictAuthoring (concept "Attested Computation" ["runtime: bigquery"])

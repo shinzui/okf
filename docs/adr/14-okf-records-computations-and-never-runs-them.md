@@ -3,14 +3,26 @@ type: Architecture Decision Record
 title: okf records computations and never runs them
 description: Record a computation and the means to check it without ever executing or attesting it, as a normative OKF §10 boundary.
 generated:
-  by: claude/sonnet-5
-  at: "2026-08-01T21:12:55Z"
+  by: codex-cli/gpt-6.2-sol
+  at: "2026-11-30T22:28:51Z"
 docId: ADR-14
 status: Accepted
 date: 2026-08-01
 ---
 
 # ADR 14: okf records computations and never runs them
+
+## OKF v0.3 update
+
+The consumer locator selects a declared file through the bounded URI
+resolver. An unusable declaration ends file selection. An absent or empty
+declaration allows the first fenced block in the ATX Computation section.
+Strict authoring continues to report competing sources and extra fences.
+
+Inspection reports an eligible definition when it has a runtime, an attester
+resource and a usable computation source. The run's receipt and verdict
+remain runtime evidence. Parameter entries without a name or type are
+ignored by the consumer, and a missing required flag defaults to false.
 
 ## Context
 
@@ -43,7 +55,7 @@ optional v0.2 family is `StrictAuthoring` only. Neither says whether okf may
 execute anything.
 
 
-## Decision
+## Original v0.2 decision
 
 **okf records the computation and the means to check it. It does not execute
 anything, and it does not attest anything.**

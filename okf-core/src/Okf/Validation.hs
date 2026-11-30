@@ -107,6 +107,7 @@ data ValidationError
     -- @docs\/adr\/7-okf-v0-1-legacy-fallback-policy.md@ places every other
     -- optional-family presence check.
     AttestedComputationMissingRuntime
+  | AttestedComputationInvalidPath Value
   | -- | A concept declaring @type: Attested Computation@ offers no computation
     -- at all: no @computation@ path and no code block under @# Computation@.
     -- Specification §10.3 says the computation is provided in one of two ways,
@@ -416,12 +417,17 @@ requireComputationRuntime OKFDocument {frontmatter}
 requireOneComputation :: OKFDocument -> [ValidationError]
 requireOneComputation document@OKFDocument {frontmatter}
   | frontmatterLookup "type" frontmatter /= Just (String attestedComputationType) = []
+  | Just raw <- optionalFieldValue "computation" frontmatter,
+    not (isTextValue raw) =
+      [AttestedComputationInvalidPath raw]
   | not (null files) && not (null inlines) = [AttestedComputationHasBothComputations]
   | length inlines > 1 = [AttestedComputationHasManyBlocks (length inlines)]
   | null files && null inlines = [AttestedComputationHasNoComputation]
   | otherwise = []
   where
     (files, inlines) = List.partition isFile (readComputationSources document)
+    isTextValue (String _) = True
+    isTextValue _ = False
     isFile = \case
       ComputationFile _ -> True
       ComputationInline _ -> False
