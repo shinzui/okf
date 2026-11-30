@@ -116,6 +116,8 @@ main = do
         testIO "readBundleVersion reads a declared, absent, or unparseable okf_version" testReadBundleVersion,
         testIO "readBundleVersion accepts the unquoted YAML number form" testReadBundleVersionUnquoted,
         testIO "writeBundleIndexes preserves an existing okf_version declaration" testWriteBundleIndexesPreservesVersion,
+        testIO "root metadata round-trips across preview, override and rewrite" testRootMetadataRoundTrip,
+        testIO "invalid root metadata prevents all index writes" testInvalidRootIndexGuard,
         testIO "writeBundleIndexesWith declares a version and leaves others alone" testWriteBundleIndexesDeclaresVersion,
         testIO "fixture valid bundle validates and graphs expected edges" testFixtureValidBundle,
         testIO "fixture v01 legacy bundle validates strictly through the fallback" testFixtureV01LegacyBundle,
@@ -1186,6 +1188,85 @@ testWriteBundleIndexesDeclaresVersion =
                 withDeclaration
           )
     )
+
+testRootMetadataRoundTrip :: IO (Either Text ())
+testRootMetadataRoundTrip =
+  withSystemTempDirectory "okf-root-metadata" $ \root -> do
+    let path = root </> "index.md"
+        nested = root </> "nested" </> "index.md"
+        originalHeader = "---\r\n# Bundle metadata\r\ntitle: '007'\r\ndescription: A custom bundle.\r\nlicense: ./LICENSE.txt\r\nx-vendor: { extension: 'yes' }\r\n---\r\n"
+        v03 = Just (OkfVersion 0 3)
+        expectedHeader = Text.replace "title: '007'" "okf_version: '0.3'\r\ntitle: '007'" originalHeader
+    createDirectoryIfMissing True (root </> "nested")
+    Text.IO.writeFile (root </> "LICENSE.txt") "Example license"
+    Text.IO.writeFile path originalHeader
+    metadata <- readBundleMetadata root
+    written <- writeBundleIndexes root
+    withoutOverride <- Text.IO.readFile path
+    rendered <- renderBundleIndexesWith v03 root
+    overridden <- writeBundleIndexesWith v03 root
+    withOverride <- Text.IO.readFile path
+    emptyNested <- Text.IO.readFile nested
+    rewritten <- writeBundleIndexes root
+    afterSecondWrite <- Text.IO.readFile path
+    inventory <- walkBundleInventory root
+    checked <- either (pure . pure) (checkBundleIndexes root (VersionDeclared (OkfVersion 0 3))) inventory
+    let unreadable = "---\nokf_version: [old] # fix me\nlicense: CC-BY-4.0\n---\n"
+    Text.IO.writeFile path unreadable
+    spdx <- readBundleMetadata root
+    unreadableWrite <- writeBundleIndexes root
+    keptUnreadable <- Text.IO.readFile path
+    repairedWrite <- writeBundleIndexesWith v03 root
+    repaired <- Text.IO.readFile path
+    pure $ do
+      header <- firstShow metadata >>= maybe (Left "missing root metadata") Right
+      assertEqual (Just "007") (bundleTitle header)
+      assertEqual (Just "A custom bundle.") (bundleDescription header)
+      assertEqual (Just "./LICENSE.txt") (bundleLicense header)
+      assertEqual VersionUndeclared (bundleVersion header)
+      assertEqual (Just (Aeson.object ["extension" .= ("yes" :: Text)])) (frontmatterLookup "x-vendor" (bundleFrontmatter header))
+      for_ [written, overridden, rewritten, unreadableWrite, repairedWrite] firstShow
+      assertBool "expected exact original header" (originalHeader `Text.isPrefixOf` withoutOverride)
+      assertBool "insertion should preserve the CRLF header" (expectedHeader `Text.isPrefixOf` withOverride)
+      previewIndexes <- firstShow rendered
+      assertEqual (Just withOverride) (lookup "index.md" previewIndexes)
+      assertEqual "# Files\n" emptyNested
+      assertEqual afterSecondWrite withOverride
+      assertEqual [] checked
+      assertEqual (Right (Just "CC-BY-4.0")) (fmap (>>= bundleLicense) spdx)
+      assertBool "preserve even an unparseable declaration" (unreadable `Text.isPrefixOf` keptUnreadable)
+      assertBool "repair only the version value" (Text.replace "[old]" "\"0.3\"" unreadable `Text.isPrefixOf` repaired)
+
+testInvalidRootIndexGuard :: IO (Either Text ())
+testInvalidRootIndexGuard =
+  withSystemTempDirectory "okf-invalid-index" $ \root -> do
+    let path = root </> "index.md"
+        nested = root </> "nested" </> "index.md"
+        v03 = OkfVersion 0 3
+        nestedBody = "# Nested\n"
+    absent <- readBundleMetadata root
+    empty <- writeBundleIndexesWith (Just v03) root
+    generated <- Text.IO.readFile path
+    createDirectoryIfMissing True (root </> "nested")
+    Text.IO.writeFile nested nestedBody
+    failures <- for ["---\n[not, a, mapping]\n---\n", "---\ntitle: [bad\n---\n"] $ \source -> do
+      Text.IO.writeFile path source
+      broken <- readBundleMetadata root
+      bestEffort <- readBundleVersion root
+      refused <- writeBundleIndexesWith (Just v03) root
+      rootAfter <- Text.IO.readFile path
+      nestedAfter <- Text.IO.readFile nested
+      pure $ do
+        assertBool "expected a root index parser failure" (case broken of Left (InvalidConceptDocument "index.md" _) -> True; _ -> False)
+        assertBool "override must refuse an invalid header" (case refused of Left (InvalidConceptDocument "index.md" _) -> True; _ -> False)
+        assertEqual (Right VersionUndeclared) bestEffort
+        assertEqual source rootAfter
+        assertEqual nestedBody nestedAfter
+    pure $ do
+      assertEqual (Right Nothing) absent
+      firstShow empty
+      assertEqual "---\nokf_version: \"0.3\"\n---\n\n# Files\n" generated
+      sequence_ failures
 
 testFixtureValidBundle :: IO (Either Text ())
 testFixtureValidBundle = do

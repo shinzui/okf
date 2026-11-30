@@ -1,16 +1,28 @@
 ---
 type: Architecture Decision Record
 title: The bundle version declaration, and best-effort reading of it
-description: Read the bundle's OKF version declaration from the reserved root `index.md` by path, best-effort, without treating it as a concept.
+description: Read bundle metadata from the reserved root index and preserve its source when regenerating the directory listing.
 generated:
-  by: claude/sonnet-5
-  at: "2026-08-01T23:06:15Z"
+  by: codex-cli/gpt-6.2-sol
+  at: "2026-11-30T22:05:36Z"
 docId: ADR-10
 status: Accepted
 date: 2026-08-01
 ---
 
 # ADR 10: The bundle version declaration, and best-effort reading of it
+
+## OKF v0.3 update
+
+The root index owns bundle-scoped metadata. Directory regeneration keeps its
+complete YAML header, including unknown keys, comments and scalar spelling.
+An explicit format version override edits the declaration within that header.
+The writer generates a section for an empty v0.3 listing and leaves nested
+indexes without headers.
+
+The best-effort declaration reader remains available for discovery and
+inspection. Conformance validation diagnoses malformed root YAML. The index
+writer also refuses it so an override cannot discard unreadable metadata.
 
 ## Context
 
@@ -40,7 +52,7 @@ agents, so both its output and the files it writes must stay stable for callers
 that did not ask for a change.
 
 
-## Decision
+## Original v0.2 decision
 
 **The declaration is read from the root `index.md` by path, and `index.md`
 stays reserved.** `Okf.Index.readBundleVersion` opens `<root>/index.md`

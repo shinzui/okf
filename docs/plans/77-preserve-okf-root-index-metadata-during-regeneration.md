@@ -22,6 +22,11 @@ provenance:
       at: 2026-11-30T21:33:31Z
       mode: "update"
       note: "Specified the index writer callers and distinguished repairable declarations from invalid YAML."
+    - model: "gpt-6.2-sol"
+      harness: "codex-cli"
+      at: 2026-11-30T22:04:28Z
+      mode: "implement"
+      note: "Implemented source-preserving root metadata rendering and malformed-header protection."
   reviews:
     - model: "gpt-6.2-astra"
       harness: "codex-cli"
@@ -47,8 +52,8 @@ Regenerating an index keeps the bundle’s name, description, license, extension
 ## Progress
 
 
-- [ ] Read root metadata and distinguish malformed input from an absent header.
-- [ ] Regenerate the root index without losing metadata.
+- [x] (2026-11-30) Expose bundle-scoped metadata and distinguish absent headers from malformed YAML. The writer refused an override on malformed and non-mapping roots.
+- [x] (2026-11-30) Preserve source through preview, write and override. Both Cabal suites passed, including profile initialization and generated profile documentation.
 
 
 ## Surprises & Discoveries
@@ -56,8 +61,12 @@ Regenerating an index keeps the bundle’s name, description, license, extension
 
 ## Decision Log
 
+2026-11-30. Keep best-effort version reading available through the existing API. Use the complete parsed header for regeneration so invalid YAML stops the writer before it changes any index.
+
 
 ## Outcomes & Retrospective
+
+The Acme Retail root header was identical before and after generation. Repeating the write kept every generated index byte-identical, and the bundle still validated with nine concepts. An empty v0.3 bundle generated a Files section and validated with zero concepts. The tests retained the v0.2 spacing fixtures and exercised license metadata as both a path and an SPDX expression.
 
 
 ## Context and Orientation

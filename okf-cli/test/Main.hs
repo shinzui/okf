@@ -2581,8 +2581,8 @@ testProfileDocumentDeclaresOkfVersion =
             Nothing -> error "0.2 must parse as an OKF version"
       unless (declared == expected) $
         putStrLn ("generated root index declares " <> show declared <> ", expected " <> show expected)
-      -- Regenerating without the flag must preserve the declaration rather than
-      -- silently stripping it.
+      let header = "---\nokf_version: \"0.2\"\ntitle: 'Existing documentation' # keep\nx-extensions: { original: 'yes' }\n---\n"
+      Text.IO.writeFile (destination </> "index.md") header
       runCommand
         ( Profile
             (ProfileDocument (exampleDocumentOptions descriptorPath destination Nothing Nothing))
@@ -2590,7 +2590,8 @@ testProfileDocumentDeclaresOkfVersion =
       preserved <- readBundleVersion destination
       unless (preserved == declared) $
         putStrLn ("regenerating without --okf-version changed the declaration to " <> show preserved)
-      pure (declared == expected && preserved == declared)
+      regenerated <- Text.IO.readFile (destination </> "index.md")
+      pure (declared == expected && preserved == declared && header `Text.isPrefixOf` regenerated)
 
 testMixedBundleValidation :: IO Bool
 testMixedBundleValidation = withSystemTempDirectory "okf-cli-v03" $ \root -> do
@@ -4088,15 +4089,17 @@ testProfileBootstrap =
           existingLog = "# Bundle Update Log\n\n" <> existingHistory
       createDirectoryIfMissing True (existing </> "nested")
       Text.IO.writeFile (existing </> "nested" </> "concept.md") conceptText
-      Text.IO.writeFile (existing </> "index.md") "---\nokf_version: \"0.3\"\n---\n"
+      let existingHeader = "---\nokf_version: \"0.3\"\ntitle: 'Existing bundle' # retained\nlicense: CC-BY-4.0\n---\n"
+      Text.IO.writeFile (existing </> "index.md") existingHeader
       Text.IO.writeFile (existing </> "log.md") existingLog
       existingResult <- run (options existing)
       preserved <- Text.IO.readFile (existing </> "nested" </> "concept.md")
       higher <- readBundleVersion existing
+      existingIndex <- Text.IO.readFile (existing </> "index.md")
       appended <- Text.IO.readFile (existing </> "log.md")
       nestedIndex <- doesFileExist (existing </> "nested" </> "index.md")
       let (adoptionPrefix, historyAfter) = Text.breakOn existingHistory appended
-      existingOk <- success "existing bundle" (existingResult == Right () && preserved == conceptText && higher == Right (VersionDeclared (OkfVersion 0 3)) && historyAfter == existingHistory && "# Bundle Update Log\n\n## 2026-09-19\n* **Adoption**:" `Text.isPrefixOf` adoptionPrefix && Text.count "**Adoption**" appended == 1 && nestedIndex)
+      existingOk <- success "existing bundle" (existingResult == Right () && preserved == conceptText && existingHeader `Text.isPrefixOf` existingIndex && higher == Right (VersionDeclared (OkfVersion 0 3)) && historyAfter == existingHistory && "# Bundle Update Log\n\n## 2026-09-19\n* **Adoption**:" `Text.isPrefixOf` adoptionPrefix && Text.count "**Adoption**" appended == 1 && nestedIndex)
       -- Invalid definitions load but must fail compilation before mutation.
       let invalidRegistry = root </> "invalid.dhall"
       Text.IO.writeFile invalidRegistry ("let registry = " <> Text.pack absoluteRegistry <> " in registry.postgresql with okfVersion = \"invalid\"")

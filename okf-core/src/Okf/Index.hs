@@ -11,6 +11,8 @@ module Okf.Index
     -- * OKF version declaration (specification §12)
     OkfVersion (..),
     VersionDeclaration (..),
+    BundleMetadata (..),
+    readBundleMetadata,
     readBundleVersion,
     checkBundleIndexes,
     parseOkfVersion,
@@ -28,9 +30,9 @@ import Data.Text.IO qualified as Text.IO
 import Data.Text.Lazy qualified as Text.Lazy
 import Okf.Bundle
 import Okf.BundlePath (BundleEntry (..), listBundleDirectory, requireBundlePath)
-import Okf.Document (OKFDocument (..), frontmatterLookup, hasFrontmatterFence, parseDocument)
+import Okf.Document (Frontmatter, OKFDocument (..), frontmatterLookup, hasFrontmatterFence, optionalFieldValue, parseDocument, renderDocumentHeader, setField)
 import Okf.Markdown (hasSectionHeading)
-import Okf.Prelude
+import Okf.Prelude hiding (setField)
 import System.Directory (doesDirectoryExist)
 import System.FilePath ((</>))
 import System.FilePath qualified as FilePath
@@ -87,27 +89,51 @@ parseOkfVersion rawVersion =
       | Text.all Char.isDigit component = readMaybe (Text.unpack component)
       | otherwise = Nothing
 
--- | Read the version a bundle declares in its root @index.md@ frontmatter.
---
--- §8 permits frontmatter in exactly one @index.md@, the bundle root's, and §12
--- permits exactly one key in it. This reads that key and nothing else; it does
--- not turn @index.md@ into a concept, which stays reserved by
--- 'Okf.Bundle.isReservedMarkdownFile'.
---
--- A missing root @index.md@, one with no frontmatter, one whose frontmatter
--- omits the key, and one whose frontmatter does not parse all yield
--- 'VersionUndeclared'. Only a present key with an unreadable value yields
--- 'VersionUnparseable'. The 'Left' is reserved for genuine IO failure.
+-- | Bundle-scoped metadata declared in the root index. The raw mapping retains
+-- extension keys and the original YAML text for regeneration.
+data BundleMetadata = BundleMetadata
+  { bundleTitle :: !(Maybe Text),
+    bundleDescription :: !(Maybe Text),
+    bundleLicense :: !(Maybe Text),
+    bundleVersion :: !VersionDeclaration,
+    bundleFrontmatter :: !Frontmatter
+  }
+  deriving stock (Generic, Eq, Show)
+
+-- | Read a root header. Absent and headerless indexes yield 'Nothing'.
+-- A delimited header that is malformed is a separate, path-specific failure.
+readBundleMetadata :: FilePath -> IO (Either BundleError (Maybe BundleMetadata))
+readBundleMetadata root = do
+  loaded <- readRootIndex root
+  pure $ do
+    source <- loaded
+    traverse parseHeader (source >>= hasHeader)
+  where
+    hasHeader source = if hasFrontmatterFence source then Just source else Nothing
+    parseHeader source = do
+      document <- first (InvalidConceptDocument "index.md") (parseDocument source)
+      let fm = frontmatter document
+          textMember key = case optionalFieldValue key fm of
+            Just (String value) -> Just value
+            _ -> Nothing
+      pure
+        BundleMetadata
+          { bundleTitle = textMember "title",
+            bundleDescription = textMember "description",
+            bundleLicense = textMember "license",
+            bundleVersion = maybe VersionUndeclared declarationFromValue (frontmatterLookup "okf_version" fm),
+            bundleFrontmatter = fm
+          }
+
+-- | Best-effort declaration reader retained for callers that only need the
+-- version. Use 'readBundleMetadata' when malformed headers must be diagnosed.
 readBundleVersion :: FilePath -> IO (Either BundleError VersionDeclaration)
 readBundleVersion root = do
-  loaded <- readRootIndex root
-  pure (versionFromDocument <$> loaded)
-  where
-    versionFromDocument source =
-      fromMaybe VersionUndeclared $ do
-        text <- source
-        document <- either (const Nothing) Just (parseDocument text)
-        declarationFromValue <$> frontmatterLookup "okf_version" (frontmatter document)
+  loaded <- readBundleMetadata root
+  pure $ case loaded of
+    Left (InvalidConceptDocument _ _) -> Right VersionUndeclared
+    Left error_ -> Left error_
+    Right metadata -> Right (maybe VersionUndeclared bundleVersion metadata)
 
 readRootIndex :: FilePath -> IO (Either BundleError (Maybe Text))
 readRootIndex root = tryBundleIo "index.md" $ do
@@ -125,7 +151,7 @@ checkBundleIndexes root declaration inventory =
     indexes = filter ((== "index.md") . FilePath.takeFileName) (bundleInventoryFiles inventory)
     requireHeading =
       case declaration of
-        VersionDeclared (OkfVersion 0 minor) -> minor >= 3
+        VersionDeclared version -> requiresIndexSection version
         _ -> False
     check path = do
       loaded <- tryBundleIo path (requireBundlePath root path >>= Text.IO.readFile)
@@ -211,22 +237,22 @@ sectionForType (typeName, concepts) =
 -- writes it quoted and because an unquoted @0.2@ is a YAML float whose text
 -- form no serializer guarantees to preserve.
 renderRootIndex :: Maybe OkfVersion -> [FilePath] -> [FilePath] -> [Concept] -> Text
-renderRootIndex version = renderRootIndexText (renderOkfVersion <$> version)
-
--- | 'renderRootIndex' over the declaration's raw text rather than a parsed
--- version, so that a declaration okf cannot parse survives regeneration
--- verbatim instead of being deleted.
-renderRootIndexText :: Maybe Text -> [FilePath] -> [FilePath] -> [Concept] -> Text
-renderRootIndexText Nothing subdirectories files concepts =
-  renderIndex subdirectories files concepts
-renderRootIndexText (Just versionText) subdirectories files concepts =
-  Text.unlines ["---", "okf_version: \"" <> escaped versionText <> "\"", "---"]
-    <> (if Text.null body then "" else "\n" <> body)
+renderRootIndex version subdirectories files concepts =
+  case version of
+    Nothing -> listing
+    Just declared ->
+      Text.unlines ["---", "okf_version: \"" <> renderOkfVersion declared <> "\"", "---"]
+        <> if Text.null listing then "" else "\n" <> listing
   where
-    body = renderIndex subdirectories files concepts
-    -- The only two characters that can end a double-quoted YAML scalar early.
-    -- A parsed version can contain neither; a preserved raw one might.
-    escaped = Text.replace "\"" "\\\"" . Text.replace "\\" "\\\\"
+    listing = addEmptySection (maybe False requiresIndexSection version) (renderIndex subdirectories files concepts)
+
+requiresIndexSection :: OkfVersion -> Bool
+requiresIndexSection (OkfVersion major minor) = major == 0 && minor >= 3
+
+addEmptySection :: Bool -> Text -> Text
+addEmptySection required listing
+  | required && Text.null listing = "# Files\n"
+  | otherwise = listing
 
 directoryBullet :: FilePath -> Text
 directoryBullet directory =
@@ -273,46 +299,54 @@ writeBundleIndexesWith override root = do
 renderBundleIndexes :: FilePath -> IO (Either BundleError [(FilePath, Text)])
 renderBundleIndexes = renderBundleIndexesWith Nothing
 
--- | 'renderBundleIndexes' with an explicit version declaration for the bundle
--- root. 'Just' overrides whatever the root index carries; 'Nothing' preserves
--- it.
---
--- Preserving is not a nicety. Index generation rewrites every directory's
--- @index.md@, root included, so without reading the existing declaration first
--- a single @okf index --write@ would silently delete the bundle's §12 version
--- declaration.
+-- | Render indexes, preserving the original root header and applying any
+-- explicit version override to that header. A malformed header prevents
+-- regeneration until the author repairs it.
 renderBundleIndexesWith :: Maybe OkfVersion -> FilePath -> IO (Either BundleError [(FilePath, Text)])
 renderBundleIndexesWith override root = do
-  walked <- walkBundle root
-  declared <- readBundleVersion root
-  scanned <- walkBundleInventory root
-  pure $ do
-    concepts <- walked
-    declaration <- declared
-    inventory <- scanned
-    let rootVersion = (renderOkfVersion <$> override) <|> declaredText declaration
-        directories = bundleInventoryDirectories inventory
-        assets = filter ((/= ".md") . FilePath.takeExtension) (bundleInventoryFiles inventory)
-    pure (map (renderDirectoryIndex rootVersion directories assets concepts) directories)
-  where
-    declaredText = \case
-      VersionDeclared version -> Just (renderOkfVersion version)
-      -- An unparseable declaration is preserved as written and left for
-      -- validation to report. Rewriting it to a version okf invented would
-      -- destroy the author's text; dropping it would be exactly the data loss
-      -- this function exists to prevent.
-      VersionUnparseable rawVersion -> Just rawVersion
-      VersionUndeclared -> Nothing
+  metadata <- readBundleMetadata root
+  case metadata of
+    Left err -> pure (Left err)
+    Right header -> do
+      walked <- walkBundle root
+      scanned <- walkBundleInventory root
+      pure $ do
+        concepts <- walked
+        inventory <- scanned
+        let directories = bundleInventoryDirectories inventory
+            assets = filter ((/= ".md") . FilePath.takeExtension) (bundleInventoryFiles inventory)
+            render = renderDirectoryIndex override header directories assets concepts
+        pure (map render directories)
 
 -- | Render one directory using the same bounded tree as the concept reader.
-renderDirectoryIndex :: Maybe Text -> [FilePath] -> [FilePath] -> [Concept] -> FilePath -> (FilePath, Text)
-renderDirectoryIndex rootVersion directories assets concepts relativeDir =
-  (indexPath, renderFor subdirectories files immediateConcepts)
+renderDirectoryIndex :: Maybe OkfVersion -> Maybe BundleMetadata -> [FilePath] -> [FilePath] -> [Concept] -> FilePath -> (FilePath, Text)
+renderDirectoryIndex override header directories assets concepts relativeDir =
+  (relativeDir </> "index.md", content)
   where
     parent = FilePath.normalise relativeDir
     belongsHere path = FilePath.takeDirectory path == parent
     subdirectories = [FilePath.takeFileName path | path <- directories, not (null path), belongsHere path]
     files = [FilePath.takeFileName path | path <- assets, belongsHere path]
     immediateConcepts = filter (belongsHere . conceptSourcePath) concepts
-    indexPath = relativeDir </> "index.md"
-    renderFor = if null relativeDir then renderRootIndexText rootVersion else renderIndex
+    declared = case bundleVersion <$> header of
+      Just (VersionDeclared version) -> Just version
+      _ -> Nothing
+    requiredSection = maybe False requiresIndexSection (override <|> declared)
+    listing = addEmptySection requiredSection (renderIndex subdirectories files immediateConcepts)
+    content
+      | not (null relativeDir) = listing
+      | Just metadata <- header =
+          let fm = bundleFrontmatter metadata
+              updated = maybe fm (\version -> setField "okf_version" (String (renderOkfVersion version)) fm) override
+           in renderIndexWithHeader updated listing
+      | otherwise = renderRootIndex override subdirectories files immediateConcepts
+
+renderIndexWithHeader :: Frontmatter -> Text -> Text
+renderIndexWithHeader fm listing
+  | Text.null listing = header
+  | any (`Text.isSuffixOf` header) ["\n\n", "\n\r\n"] = header <> listing
+  | "\r\n" `Text.isSuffixOf` header = header <> "\r\n" <> listing
+  | "\n" `Text.isSuffixOf` header = header <> "\n" <> listing
+  | otherwise = header <> "\n\n" <> listing
+  where
+    header = renderDocumentHeader fm

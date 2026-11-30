@@ -9,7 +9,7 @@ okf_version: "0.2"
 # Architecture Decision Record
 
 - [Profile-declared document IDs](1-profile-declared-document-ids.md) - Let a profile declare a frontmatter idField and per-type idPrefix so concepts get rename-stable PREFIX-N handles with profile-scoped reference validation.
-- [The bundle version declaration, and best-effort reading of it](10-okf-version-declaration-and-best-effort-reading.md) - Read the bundle's OKF version declaration from the reserved root `index.md` by path, best-effort, without treating it as a concept.
+- [The bundle version declaration, and best-effort reading of it](10-okf-version-declaration-and-best-effort-reading.md) - Read bundle metadata from the reserved root index and preserve its source when regenerating the directory listing.
 - [Growing the profile descriptor language](11-growing-the-profile-descriptor-language.md) - Ship every additive profile-schema change as one frozen generation: a private prior-shape copy, an `upgrade*` lifter, and a fixture-backed test.
 - [Frontmatter path resolution](12-frontmatter-path-resolution.md) - Let a path-valued frontmatter field resolve against any regular file the bundle inventory walks, not only Markdown concepts.
 - [The `references/` convention and non-Markdown files](13-the-references-convention-and-non-markdown-files.md) - Apply a shared concept classifier and filesystem boundary to Markdown documents and assets throughout a bundle.

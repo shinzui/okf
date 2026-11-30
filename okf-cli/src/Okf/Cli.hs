@@ -1844,7 +1844,8 @@ runProfileInit ProfileInitOptions {registryRefs, export = requestedExport, bundl
     exists <- bootstrapEntryExists destination
     directory <- doesDirectoryExist destination
     when (exists && not directory) $ dieText (Text.pack destination <> " is not a directory")
-    declaration <- readBundleVersion destination >>= either (dieText . renderBundleError) pure
+    metadata <- readBundleMetadata destination >>= either (dieText . renderBundleError) pure
+    let declaration = maybe VersionUndeclared bundleVersion metadata
     version <- case declaration of
       VersionDeclared declaredVersion -> pure (Just declaredVersion)
       VersionUndeclared -> pure Nothing
@@ -2015,6 +2016,7 @@ previewProfileDocumentation destination concepts = do
 -- regenerating into a directory that declares a version cannot strip it.
 writeProfileDocumentation :: Maybe OkfVersion -> FilePath -> [Concept] -> IO ()
 writeProfileDocumentation versionOverride destination concepts = do
+  void (readBundleMetadata destination >>= either (dieText . renderBundleError) pure)
   -- A destination that does not exist yet walks as an IO error, which here
   -- means "no pre-existing concepts" rather than a failure: writeBundle
   -- creates the directory.
@@ -2030,9 +2032,7 @@ writeProfileDocumentation versionOverride destination concepts = do
   indexes <- renderBundleIndexesWith versionOverride destination
   indexCount <- case indexes of
     Left bundleError -> dieText (renderBundleError bundleError)
-    -- Count distinct paths: 'renderBundleIndexes' yields the bundle root twice,
-    -- once as "" and once as ".", which write the same file.
-    Right rendered -> pure (length (List.nub (map (FilePath.normalise . fst) rendered)))
+    Right rendered -> pure (length rendered)
   written <- writeBundleIndexesWith versionOverride destination
   case written of
     Left bundleError -> dieText (renderBundleError bundleError)
