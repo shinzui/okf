@@ -2,6 +2,18 @@
 
 ## 2026-11-30
 
+* **Update**: FRIC-10 resolved: Status set to resolved.
+
+
+* **Update**: FRIC-9 accepted: Status set to accepted.
+
+
+* **Addition**: FRIC-10 records detour environment friction with mori://shinzui/seihou/packages/seihou-cli: Sandboxed migration needs the pinned Dhall cache
+
+
+* **Addition**: FRIC-9 records detour interface friction with mori://shinzui/seihou/packages/seihou-cli: Seihou batch reports tool denials after applying bundle edits
+
+
 * **Update**: FRIC-8 resolved: Status set to resolved.
 
 

@@ -89,7 +89,7 @@ Use these cases to check the scope of implementation. Child plans own the detail
 | 80 | Locate and inspect OKF v0.3 computation contracts | [docs/plans/80-locate-and-inspect-okf-v0-3-computation-contracts.md](../plans/80-locate-and-inspect-okf-v0-3-computation-contracts.md) | 78 milestone 1 | Complete |
 | 81 | Enable and demonstrate OKF v0.3 across the toolchain | [docs/plans/81-enable-and-demonstrate-okf-v0-3-across-the-toolchain.md](../plans/81-enable-and-demonstrate-okf-v0-3-across-the-toolchain.md) | 77, 78, 79, 80 | Complete |
 | 82 | Support OKF v0.3 in the authoritative profile catalog | [docs/plans/82-support-okf-v0-3-in-the-authoritative-profile-catalog.md](../plans/82-support-okf-v0-3-in-the-authoritative-profile-catalog.md) | 81 | Complete |
-| 83 | Migrate existing bundles to OKF v0.3 with Seihou blueprints | [docs/plans/83-migrate-existing-bundles-to-okf-v0-3-with-seihou-blueprints.md](../plans/83-migrate-existing-bundles-to-okf-v0-3-with-seihou-blueprints.md) | 82 | In Progress |
+| 83 | Migrate existing bundles to OKF v0.3 with Seihou blueprints | [docs/plans/83-migrate-existing-bundles-to-okf-v0-3-with-seihou-blueprints.md](../plans/83-migrate-existing-bundles-to-okf-v0-3-with-seihou-blueprints.md) | 82 | Complete |
 
 ## Dependency Graph
 
@@ -109,7 +109,7 @@ As implementation changes the decisions, revise the local ADRs about legacy fall
 
 ## Progress
 
-Validated against upstream snapshot `527e81a` and the catalog fixtures on 2026-11-30. Plan 76 passed both Cabal suites and the nine-concept Acme Retail validation with an added README. Plan 77 preserved the Acme Retail root header byte-for-byte and passed repeat-write and empty v0.3 index checks. Plan 78 passed both suites and the metadata-only replacement check on Acme Retail. Plan 79 passed both suites and verified instant-based freshness and replacement selection on Acme Retail. Plan 80 passed both suites and inspected the sanctioned Acme computation. Plan 81 verified the format ceiling, frozen schema compatibility, local reference bundle and Acme variants. Plan 82 preserved the existing descriptors and added a verified local catalog export. Plan 83 is testing scoped consumer migrations and repeat runs.
+Validated against upstream snapshot `527e81a` and the catalog fixtures on 2026-11-30. Plan 76 passed both Cabal suites and the nine-concept Acme Retail validation with an added README. Plan 77 preserved the Acme Retail root header byte-for-byte and passed repeat-write and empty v0.3 index checks. Plan 78 passed both suites and the metadata-only replacement check on Acme Retail. Plan 79 passed both suites and verified instant-based freshness and replacement selection on Acme Retail. Plan 80 passed both suites and inspected the sanctioned Acme computation. Plan 81 verified the format ceiling, frozen schema compatibility, local reference bundle and Acme variants. Plan 82 preserved the existing descriptors and added a verified local catalog export. Plan 83 completed receipt-free plain and ADR migrations, confirmed the ambiguous and already-migrated bundles were unchanged, and verified a clean repeat.
 
 ## Surprises & Discoveries
 
@@ -128,3 +128,28 @@ On 2026-11-30 the current CLI rejected a plain README added to a disposable Acme
 2026-11-30. Validated the eight-plan sequence. Made the bounded resolver a milestone handoff, carried untyped house records through explicit profile validation, and separated reader upgrades from bundle edits in the migration evidence.
 
 ## Outcomes & Retrospective
+
+All eight ExecPlans are complete. The optimized core and CLI suites passed.
+The reader reported nine concepts in Acme Retail from snapshot `527e81a`,
+kept the root metadata on index regeneration, and produced the metadata-only
+replacement edge. Its constructed variant confirmed the historical review
+downgrade, visible malformed deadline and file-first computation source.
+
+The authoritative catalog added `okfV03` alongside its 30 existing exports.
+Candidate checks covered their type diagnostics, the ADR handle distinction,
+the v0.3 reference fixtures, byte-identical regenerated documentation and all
+14 applicable profile sweeps. The catalog `just check` passed. The default
+offline registry continued to load from its current published pin.
+
+The standalone Seihou blueprint migrated two disposable v0.2 bundles and
+preserved concept IDs, resolved targets, root metadata, events, pins and
+logs. Its redo preserved every checked bundle file byte for byte. Preview
+selected the fixture-only upgrade edge for the matching catalog version
+window. The existing adoption contracts use the same profiles, so no
+production upgrade edges were needed.
+
+The format work is committed in the toolchain and catalog repositories.
+The new catalog export uses the tested local candidate schema. Publication
+will replace that local schema snapshot with a verified frozen release import
+and refresh the shipped registry snapshot. Consumer rollout is a separate
+operation.
