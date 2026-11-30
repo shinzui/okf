@@ -88,8 +88,8 @@ Use these cases to check the scope of implementation. Child plans own the detail
 | 79 | Derive current verification, freshness and lifecycle for OKF v0.3 | [docs/plans/79-derive-current-verification-freshness-and-lifecycle-for-okf-v0-3.md](../plans/79-derive-current-verification-freshness-and-lifecycle-for-okf-v0-3.md) | 76 to start, 78 milestone 1 for milestone 2 | Complete |
 | 80 | Locate and inspect OKF v0.3 computation contracts | [docs/plans/80-locate-and-inspect-okf-v0-3-computation-contracts.md](../plans/80-locate-and-inspect-okf-v0-3-computation-contracts.md) | 78 milestone 1 | Complete |
 | 81 | Enable and demonstrate OKF v0.3 across the toolchain | [docs/plans/81-enable-and-demonstrate-okf-v0-3-across-the-toolchain.md](../plans/81-enable-and-demonstrate-okf-v0-3-across-the-toolchain.md) | 77, 78, 79, 80 | Complete |
-| 82 | Support OKF v0.3 in the authoritative profile catalog | [docs/plans/82-support-okf-v0-3-in-the-authoritative-profile-catalog.md](../plans/82-support-okf-v0-3-in-the-authoritative-profile-catalog.md) | 81 | In Progress |
-| 83 | Migrate existing bundles to OKF v0.3 with Seihou blueprints | [docs/plans/83-migrate-existing-bundles-to-okf-v0-3-with-seihou-blueprints.md](../plans/83-migrate-existing-bundles-to-okf-v0-3-with-seihou-blueprints.md) | 82 | Not Started |
+| 82 | Support OKF v0.3 in the authoritative profile catalog | [docs/plans/82-support-okf-v0-3-in-the-authoritative-profile-catalog.md](../plans/82-support-okf-v0-3-in-the-authoritative-profile-catalog.md) | 81 | Complete |
+| 83 | Migrate existing bundles to OKF v0.3 with Seihou blueprints | [docs/plans/83-migrate-existing-bundles-to-okf-v0-3-with-seihou-blueprints.md](../plans/83-migrate-existing-bundles-to-okf-v0-3-with-seihou-blueprints.md) | 82 | In Progress |
 
 ## Dependency Graph
 
@@ -109,7 +109,7 @@ As implementation changes the decisions, revise the local ADRs about legacy fall
 
 ## Progress
 
-Validated against upstream snapshot `527e81a` and the catalog fixtures on 2026-11-30. Plan 76 passed both Cabal suites and the nine-concept Acme Retail validation with an added README. Plan 77 preserved the Acme Retail root header byte-for-byte and passed repeat-write and empty v0.3 index checks. Plan 78 passed both suites and the metadata-only replacement check on Acme Retail. Plan 79 passed both suites and verified instant-based freshness and replacement selection on Acme Retail. Plan 80 passed both suites and inspected the sanctioned Acme computation. Plan 81 verified the format ceiling, frozen schema compatibility, local reference bundle and Acme variants. Plan 82 is checking the catalog with the candidate CLI. The remaining gates are catalog and disposable consumer migration acceptance.
+Validated against upstream snapshot `527e81a` and the catalog fixtures on 2026-11-30. Plan 76 passed both Cabal suites and the nine-concept Acme Retail validation with an added README. Plan 77 preserved the Acme Retail root header byte-for-byte and passed repeat-write and empty v0.3 index checks. Plan 78 passed both suites and the metadata-only replacement check on Acme Retail. Plan 79 passed both suites and verified instant-based freshness and replacement selection on Acme Retail. Plan 80 passed both suites and inspected the sanctioned Acme computation. Plan 81 verified the format ceiling, frozen schema compatibility, local reference bundle and Acme variants. Plan 82 preserved the existing descriptors and added a verified local catalog export. Plan 83 is testing scoped consumer migrations and repeat runs.
 
 ## Surprises & Discoveries
 

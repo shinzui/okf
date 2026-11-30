@@ -2,6 +2,12 @@
 
 ## 2026-11-30
 
+* **Update**: FRIC-8 resolved: Status set to resolved.
+
+
+* **Addition**: FRIC-8 records detour tooling friction with mori://shinzui/okf-profiles/profiles/verification-evidence: Two pinned profile rejections rely on duplicate YAML keys
+
+
 * **Update**: FRIC-7 accepted: Keep the workaround local to the scalar emitter and exercise it in the core YAML test.
 
 * **Addition**: FRIC-7 records detour tooling friction with mori://snoyberg/yaml/packages/libyaml: Libyaml aborts when encoding a zero-length scalar
