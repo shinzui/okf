@@ -22,6 +22,11 @@ provenance:
       at: 2026-11-30T21:33:31Z
       mode: "update"
       note: "Defined the resolver milestone handoff and covered both link producers."
+    - model: "gpt-6.2-sol"
+      harness: "codex-cli"
+      at: 2026-11-30T22:10:23Z
+      mode: "implement"
+      note: "Implemented bounded URI resolution and the metadata graph integration."
   reviews:
     - model: "gpt-6.2-astra"
       harness: "codex-cli"
@@ -47,7 +52,7 @@ The graph reports relationships found in metadata as well as Markdown. A path re
 ## Progress
 
 
-- [ ] Resolve URI references against a bounded inventory.
+- [x] (2026-11-30) Resolve URI references against a bounded inventory. Both suites passed and computation inspection demonstrated local precedence, the eligible legacy retry and containment.
 - [ ] Emit concept-to-concept edges and reconcile diagnostics.
 
 
@@ -55,6 +60,8 @@ The graph reports relationships found in metadata as well as Markdown. A path re
 
 
 ## Decision Log
+
+2026-11-30. Resolve decoded URI segments against exact inventory spelling. A relative frontmatter miss may retry only under an absent or declared v0.2-or-earlier version. The actual declaration drives the decision even when best-effort validation uses a different effective version.
 
 
 ## Outcomes & Retrospective

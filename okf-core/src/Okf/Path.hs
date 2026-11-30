@@ -1,141 +1,114 @@
--- | The OKF v0.2 path-valued field grammar (specification §6.2).
---
--- Several frontmatter fields name a path or URI: @resource@,
--- @sources[].resource@, and the attested-computation fields @computation@,
--- @executor.resource@, and @attester.resource@. Each accepts an absolute URL, a
--- bundle-relative path beginning with @\/@, or an ordinary relative path.
---
--- Classification is total and offline: it never touches the filesystem and never
--- decides whether a target exists. Deciding that is the caller's job, because
--- what counts as existing depends on what the caller can see. 'Okf.Profile'
--- resolves only @.md@ targets, because it is handed a list of concepts and
--- nothing else.
---
--- Deliberately distinct from 'Okf.Graph.extractConceptLinks', which reads
--- Markdown links out of a concept /body/ and is free to drop anything it does
--- not recognize. A path-valued /field/ is something the author wrote on purpose,
--- so every shape it can take is named here rather than silently ignored.
+-- | URI references in Markdown and path-valued OKF frontmatter.
 module Okf.Path
-  ( PathReference (..),
+  ( ReferenceContext (..),
+    PathReference (..),
     classifyPathReference,
+    classifyFileReference,
     collapseBundlePath,
     PathResolution (..),
     resolvePathReference,
+    resolveFileReference,
+    rootRelativeAlternative,
   )
 where
 
-import Control.Monad (foldM)
+import Control.Monad (foldM, guard)
+import Data.ByteString.Char8 qualified as Bytes
+import Data.Char (isControl)
 import Data.Text qualified as Text
-import Network.URI (parseURI, uriScheme)
+import Data.Text.Encoding qualified as Text
+import Network.URI (parseURIReference, unEscapeString, uriAuthority, uriPath, uriScheme)
 import Okf.ConceptId (ConceptId, conceptIdToFilePath)
 import Okf.Prelude
 import System.FilePath ((</>))
 import System.FilePath qualified as FilePath
 
--- | What one raw path-valued frontmatter value turned out to be.
+data ReferenceContext
+  = BodyReference
+  | -- | The caller enables the root retry for eligible older declarations.
+    FrontmatterReference !Bool
+  deriving stock (Generic, Eq, Show)
+
 data PathReference
-  = -- | An absolute URL, carrying its case-folded scheme.
-    ExternalUrl !Text
-  | -- | A path inside the bundle, collapsed and expressed relative to the
-    -- bundle root, with any fragment or query suffix removed.
-    BundlePath !FilePath
-  | -- | A relative path that climbs above the bundle root.
-    EscapesBundle
-  | -- | Text that is neither: empty, whitespace, or otherwise unusable.
-    MalformedPath
+  = ExternalUrl !Text
+  | BundlePath !FilePath
+  | EscapesBundle
+  | MalformedPath
   deriving stock (Generic, Eq, Ord, Show)
 
--- | Classify one raw value written on the given concept. A relative path is
--- resolved against the concept's own directory, matching how a Markdown link in
--- that concept's body resolves; a value beginning with @\/@ resolves from the
--- bundle root regardless of where the concept lives.
---
--- An absolute URL is recognized by having a URI scheme, so this accepts every
--- scheme rather than the three 'Okf.Graph' treats as external. Whether a given
--- scheme is /permitted/ is a profile question and is decided by the caller.
-classifyPathReference :: ConceptId -> Text -> PathReference
-classifyPathReference sourceConcept rawValue
-  | Text.null trimmed = MalformedPath
-  | Just scheme <- absoluteUrlScheme trimmed = ExternalUrl scheme
-  | Text.null cleanText = MalformedPath
-  | otherwise =
-      case collapseBundlePath candidatePath of
-        Nothing -> EscapesBundle
-        Just [] -> MalformedPath
-        Just collapsed -> BundlePath collapsed
-  where
-    trimmed = Text.strip rawValue
-    cleanText = stripUrlSuffix trimmed
-    cleanPath = Text.unpack cleanText
-    sourceDirectory = FilePath.takeDirectory (conceptIdToFilePath sourceConcept)
-    candidatePath
-      | "/" `Text.isPrefixOf` cleanText = dropWhile (== '/') cleanPath
-      | otherwise = sourceDirectory </> cleanPath
-
--- | The outcome of resolving a path-valued frontmatter field against a bundle:
--- 'classifyPathReference' plus the one question it deliberately does not answer.
 data PathResolution
-  = -- | An absolute URL, carrying its case-folded scheme. okf never fetches it,
-    -- so this is as resolved as an external target gets.
-    ResolvedExternal !Text
-  | -- | Names a file the bundle contains, at the given bundle-relative path.
-    ResolvedInBundle !FilePath
-  | -- | Looks exactly like a bundle path, and the bundle holds no such file.
-    DanglingInBundle !FilePath
-  | -- | Climbs above the bundle root, so there is nothing in the bundle it
-    -- could name.
-    UnresolvableEscape
-  | -- | Empty, whitespace, or otherwise unusable as either a URL or a path.
-    UnresolvableMalformed
+  = ResolvedExternal !Text
+  | ResolvedInBundle !FilePath
+  | DanglingInBundle !FilePath
+  | UnresolvableEscape
+  | UnresolvableMalformed
   deriving stock (Generic, Eq, Ord, Show)
 
--- | Resolve one raw path-valued value written on the given concept, asking the
--- supplied predicate whether a bundle-relative path names a file that exists.
---
--- The predicate is a plain function rather than a bundle type so that this
--- module stays below 'Okf.Bundle' in the import graph; a caller holding a
--- 'Okf.Bundle.BundleInventory' passes
--- @flip Okf.Bundle.bundleInventoryMember inventory@.
---
--- Deliberately a thin composition over 'classifyPathReference'. Its value is
--- that the five outcomes are named once, so every caller agrees on what they
--- mean — in particular that an external URL is /resolved/ rather than skipped,
--- and that a path which escapes the bundle is a different finding from one that
--- simply is not there.
+-- | Classify relative to an existing concept ID.
+classifyPathReference :: ConceptId -> Text -> PathReference
+classifyPathReference = classifyFileReference . conceptIdToFilePath
+
+-- | Decode one segment at a time before collapsing dot segments. Encoded
+-- separators and control characters are invalid. URI schemes and network
+-- authorities never produce local filesystem paths.
+classifyFileReference :: FilePath -> Text -> PathReference
+classifyFileReference source raw =
+  case parseURIReference (Text.unpack (Text.strip raw)) of
+    Nothing -> MalformedPath
+    Just uri
+      | not (null (uriScheme uri)) ->
+          ExternalUrl (Text.toCaseFold (Text.dropEnd 1 (Text.pack (uriScheme uri))))
+      | isJust (uriAuthority uri) -> EscapesBundle
+      | null (uriPath uri) -> MalformedPath
+      | otherwise ->
+          case traverse decodeSegment (Text.splitOn "/" (Text.pack (uriPath uri))) of
+            Nothing -> MalformedPath
+            Just segments ->
+              let decoded = FilePath.joinPath (filter (not . null) segments)
+                  base = if headSlash (uriPath uri) then "" else FilePath.takeDirectory source
+               in maybe EscapesBundle (BundlePath . FilePath.normalise) (collapseBundlePath (base </> decoded))
+  where
+    headSlash ('/' : _) = True
+    headSlash _ = False
+    decodeSegment bytes = do
+      decoded <- either (const Nothing) Just (Text.decodeUtf8' (Bytes.pack (unEscapeString (Text.unpack bytes))))
+      guard (not (Text.any (\c -> isControl c || c == '/' || c == '\\') decoded))
+      pure (Text.unpack decoded)
+
+-- | Resolve a concept-relative reference without an optional root retry.
 resolvePathReference :: (FilePath -> Bool) -> ConceptId -> Text -> PathResolution
-resolvePathReference exists sourceConcept rawValue =
-  case classifyPathReference sourceConcept rawValue of
+resolvePathReference exists source = resolveFileReference exists BodyReference (conceptIdToFilePath source)
+
+-- | Resolve solely against the supplied bounded, case-sensitive inventory.
+-- An eligible relative field retries from the root after a local miss.
+resolveFileReference :: (FilePath -> Bool) -> ReferenceContext -> FilePath -> Text -> PathResolution
+resolveFileReference exists context source raw =
+  case classifyFileReference source raw of
     ExternalUrl scheme -> ResolvedExternal scheme
     BundlePath target
       | exists target -> ResolvedInBundle target
+      | FrontmatterReference True <- context,
+        Just alternative <- rootRelativeAlternative exists raw ->
+          ResolvedInBundle alternative
       | otherwise -> DanglingInBundle target
     EscapesBundle -> UnresolvableEscape
     MalformedPath -> UnresolvableMalformed
 
--- | The case-folded scheme of an absolute URL, or 'Nothing' for anything that
--- is not one. A bundle-absolute path such as @\/references\/policy.md@ has no
--- scheme and so is never mistaken for a URL.
-absoluteUrlScheme :: Text -> Maybe Text
-absoluteUrlScheme rawValue = do
-  parsed <- parseURI (Text.unpack rawValue)
-  let scheme = Text.toCaseFold (Text.dropWhileEnd (== ':') (Text.pack (uriScheme parsed)))
-  if Text.null scheme then Nothing else Just scheme
+-- | The target a relative reference would select from the root. Also used to
+-- offer strict-mode repair hints when a bundle has disabled the legacy retry.
+rootRelativeAlternative :: (FilePath -> Bool) -> Text -> Maybe FilePath
+rootRelativeAlternative exists raw = do
+  guard (not ("/" `Text.isPrefixOf` Text.strip raw))
+  case classifyFileReference "" raw of
+    BundlePath path | exists path -> Just path
+    _ -> Nothing
 
--- | Fold @.@ and @..@ segments, returning 'Nothing' for a path that climbs above
--- the bundle root. Exported because resolving a bundle-relative path is the same
--- operation wherever it is done, and a second copy would be free to drift.
+-- | Fold dot segments, failing on the first attempt to climb above the root.
 collapseBundlePath :: FilePath -> Maybe FilePath
-collapseBundlePath =
-  fmap FilePath.joinPath . foldM step [] . FilePath.splitDirectories
+collapseBundlePath path =
+  FilePath.joinPath . reverse <$> foldM step [] (FilePath.splitDirectories path)
   where
-    step [] "." = Just []
     step acc "." = Just acc
     step [] ".." = Nothing
-    step acc ".." = Just (init acc)
-    step acc segment = Just (acc <> [segment])
-
--- | Drop a URL fragment or query suffix, so @policy.md#section@ resolves to the
--- same target as @policy.md@.
-stripUrlSuffix :: Text -> Text
-stripUrlSuffix =
-  Text.takeWhile (\character -> character /= '#' && character /= '?')
+    step (_ : acc) ".." = Just acc
+    step acc segment = Just (segment : acc)

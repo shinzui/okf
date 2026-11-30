@@ -18,6 +18,7 @@ module Okf.Index
     parseOkfVersion,
     renderOkfVersion,
     supportedOkfVersion,
+    frontmatterReferenceContext,
   )
 where
 
@@ -32,6 +33,7 @@ import Okf.Bundle
 import Okf.BundlePath (BundleEntry (..), listBundleDirectory, requireBundlePath)
 import Okf.Document (Frontmatter, OKFDocument (..), frontmatterLookup, hasFrontmatterFence, optionalFieldValue, parseDocument, renderDocumentHeader, setField)
 import Okf.Markdown (hasSectionHeading)
+import Okf.Path (ReferenceContext (..))
 import Okf.Prelude hiding (setField)
 import System.Directory (doesDirectoryExist)
 import System.FilePath ((</>))
@@ -62,6 +64,15 @@ data VersionDeclaration
     -- the value as the author wrote it, so a diagnostic can quote it back.
     VersionUnparseable !Text
   deriving stock (Generic, Eq, Show)
+
+-- | Legacy root retry uses the actual declaration. An unreadable or future
+-- declaration cannot opt a path into historical interpretation.
+frontmatterReferenceContext :: VersionDeclaration -> ReferenceContext
+frontmatterReferenceContext declaration =
+  FrontmatterReference $ case declaration of
+    VersionUndeclared -> True
+    VersionDeclared (OkfVersion 0 minor) -> minor <= 2
+    _ -> False
 
 -- | The highest OKF version this library understands. Specification §12's
 -- best-effort rule is applied against this value: see

@@ -30,6 +30,7 @@ module Okf.Document
     readStatus,
     renderStatus,
     readStaleAfter,
+    readSupersededBy,
 
     -- * OKF v0.2 provenance family
     Source (..),
@@ -285,6 +286,13 @@ renderStatus = \case
 readStaleAfter :: Frontmatter -> Maybe Text
 readStaleAfter frontmatterValue =
   case frontmatterLookup "stale_after" frontmatterValue of
+    Just (String value) -> Just value
+    _ -> Nothing
+
+-- | Read the raw v0.3 replacement path for graph and lifecycle consumers.
+readSupersededBy :: Frontmatter -> Maybe Text
+readSupersededBy fm =
+  case optionalFieldValue "superseded_by" fm of
     Just (String value) -> Just value
     _ -> Nothing
 

@@ -11,6 +11,7 @@ module Okf.Bundle
     Concept,
     LogFile (..),
     bundleInventoryMember,
+    bundleInventoryContainsPath,
     bundleInventoryOfConcepts,
     walkBundleInventory,
     conceptFromDocument,
@@ -27,6 +28,7 @@ module Okf.Bundle
     conceptRuntime,
     conceptSourcePath,
     conceptSources,
+    conceptSupersededBy,
     conceptStaleAfter,
     conceptStatus,
     conceptTags,
@@ -104,7 +106,7 @@ data BundleError
 -- (@docs\/adr\/5-compile-profile-rules-before-validation.md@): it receives parsed
 -- values and decides. Reading the inventory once during the walk, where okf is
 -- already doing IO, keeps it that way.
-data BundleInventory = BundleInventory !(Set FilePath) ![FilePath]
+data BundleInventory = BundleInventory !(Set FilePath) !(Set FilePath)
   deriving stock (Generic, Eq, Show)
 
 -- | A parsed @log.md@ reserved file discovered in a bundle.
@@ -169,14 +171,18 @@ walkBundleInventory :: FilePath -> IO (Either BundleError BundleInventory)
 walkBundleInventory root =
   fmap inventory <$> bundleEntries root
   where
-    inventory entries = BundleInventory (Set.fromList [path | BundleFile path <- entries]) ("" : [path | BundleDirectory path <- entries])
+    inventory entries =
+      BundleInventory
+        (Set.fromList [path | BundleFile path <- entries])
+        (Set.fromList ("." : [path | BundleDirectory path <- entries]))
 
 bundleInventoryFiles :: BundleInventory -> [FilePath]
 bundleInventoryFiles (BundleInventory paths _) = Set.toAscList paths
 
 -- | Include the root once, plus all visible real directories.
 bundleInventoryDirectories :: BundleInventory -> [FilePath]
-bundleInventoryDirectories (BundleInventory _ dirs) = dirs
+bundleInventoryDirectories (BundleInventory _ dirs) =
+  "" : Set.toAscList (Set.delete "." dirs)
 
 bundleEntries :: FilePath -> IO (Either BundleError [BundleEntry])
 bundleEntries root = walk ""
@@ -198,6 +204,14 @@ bundleInventoryMember :: FilePath -> BundleInventory -> Bool
 bundleInventoryMember path (BundleInventory paths _) =
   Set.member (FilePath.normalise path) paths
 
+-- | Path fields and Markdown may refer to an indexed directory as well as
+-- a file. Use 'bundleInventoryMember' when the operation requires a file.
+bundleInventoryContainsPath :: FilePath -> BundleInventory -> Bool
+bundleInventoryContainsPath path (BundleInventory files dirs) =
+  Set.member normalized files || Set.member normalized dirs
+  where
+    normalized = FilePath.normalise path
+
 -- | The inventory an in-memory bundle can honestly report: the concepts' own
 -- source paths and nothing else.
 --
@@ -206,7 +220,12 @@ bundleInventoryMember path (BundleInventory paths _) =
 -- about a non-Markdown file, because there is no filesystem holding one.
 bundleInventoryOfConcepts :: [Concept] -> BundleInventory
 bundleInventoryOfConcepts concepts =
-  BundleInventory (Set.fromList (FilePath.normalise . conceptSourcePath <$> concepts)) []
+  BundleInventory (Set.fromList paths) (Set.fromList ("." : concatMap parents paths))
+  where
+    paths = map (FilePath.normalise . conceptSourcePath) concepts
+    parents path =
+      let parent = FilePath.takeDirectory path
+       in if parent == "." || parent == path then [] else parent : parents parent
 
 -- | Find a concept by identifier in an already walked bundle.
 findConcept :: ConceptId -> [Concept] -> Maybe Concept
@@ -279,6 +298,10 @@ conceptVerified Concept {verified} = verified
 -- none (specification §5.4).
 conceptStatus :: Concept -> Status
 conceptStatus Concept {status} = status
+
+-- | The replacement reference as written, irrespective of lifecycle state.
+conceptSupersededBy :: Concept -> Maybe Text
+conceptSupersededBy = readSupersededBy . frontmatter . conceptDocument
 
 -- | The OKF v0.2 @stale_after@ date read verbatim (specification §5.5).
 -- Interpreting it against a calendar day is 'Okf.Trust.staleness''s job.

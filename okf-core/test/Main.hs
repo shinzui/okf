@@ -139,6 +139,7 @@ main = do
         test "over-escaping relative links do not resolve inside bundle" testRejectOverEscapingRelativeLink,
         test "classifyPathReference implements the specification section 6.2 grammar" testClassifyPathReference,
         test "resolvePathReference decides existence against a bundle inventory" testResolvePathReference,
+        test "resolveFileReference applies version policy after safe URI decoding" testV03ReferenceResolution,
         test "every versioned field name is a core frontmatter field" testVersionedFieldsAreCoreFields,
         test "versionGate applies specification section 12 best-effort reading" testVersionGate,
         test "declared v0.2 reports a legacy timestamp that an undeclared bundle tolerates" testLegacyFieldInDeclaredV2,
@@ -1717,6 +1718,32 @@ testResolvePathReference = do
   assertEqual UnresolvableEscape (resolve shallow "../../etc/passwd")
   assertEqual UnresolvableMalformed (resolve deep "")
   assertEqual UnresolvableMalformed (resolve deep "   ")
+
+testV03ReferenceResolution :: Either Text ()
+testV03ReferenceResolution = do
+  let source = "nested/origin.md"
+      files = ["root target#.md", "nested/local target.md", "nested/RootCase.md"]
+      membership = (`elem` files)
+      resolve declaration = resolveFileReference membership (frontmatterReferenceContext declaration) source
+      current = VersionDeclared (OkfVersion 0 3)
+      legacy = VersionDeclared (OkfVersion 0 2)
+      reference = "root%20target%23.md#section"
+  for_ [VersionUndeclared, legacy] $ \declaration ->
+    assertEqual (ResolvedInBundle "root target#.md") (resolve declaration reference)
+  for_ [current, VersionDeclared (OkfVersion 0 4), VersionDeclared (OkfVersion 1 0), VersionUnparseable "unknown"] $ \declaration ->
+    assertEqual (DanglingInBundle "nested/root target#.md") (resolve declaration reference)
+  assertEqual (DanglingInBundle "nested/root target#.md") (resolveFileReference membership BodyReference source reference)
+  assertEqual (ResolvedInBundle "root target#.md") (resolve current ("/" <> reference))
+  assertEqual (ResolvedInBundle "root target#.md") (resolve current ("../" <> reference))
+  assertEqual (ResolvedInBundle "nested/local target.md") (resolve legacy "./local%20target.md?q=1")
+  assertEqual (DanglingInBundle "nested/rootcase.md") (resolve current "rootcase.md")
+  let shadowed = resolveFileReference (`elem` ("nested/root target#.md" : files)) (frontmatterReferenceContext legacy) source
+  assertEqual (ResolvedInBundle "nested/root target#.md") (shadowed reference)
+  assertEqual UnresolvableEscape (resolve legacy "%2E%2e/%2E%2e/secret.txt")
+  assertEqual UnresolvableMalformed (resolve legacy "x%2f..%2fsecret.txt")
+  assertEqual UnresolvableMalformed (resolve legacy "%00")
+  assertEqual UnresolvableMalformed (resolve legacy "%4G")
+  assertEqual (ResolvedExternal "file") (resolve legacy "file:///private/other.md")
 
 -- | The version-metadata lists name keys okf actually owns. Nothing else would
 -- catch a typo in one of those string literals: a misspelled entry simply never

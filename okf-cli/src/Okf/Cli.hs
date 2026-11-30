@@ -151,7 +151,7 @@ import Okf.Document
 import Okf.Graph (buildGraph)
 import Okf.Index
 import Okf.Log qualified as Log
-import Okf.Path (PathReference (..), classifyPathReference)
+import Okf.Path (PathResolution (..), resolveFileReference)
 
 -- 'List' and 'Object' are 'Okf.Profile.Cardinality' constructors here; aeson's
 -- same-named 'Value' constructors are reached as 'Aeson.Object' and friends.
@@ -3827,24 +3827,26 @@ renderComputation :: FilePath -> Concept -> IO ()
 renderComputation bundleRoot concept =
   case conceptComputationSources concept of
     [ComputationInline literal] -> Text.IO.putStr literal
-    [ComputationFile rawPath] ->
-      case classifyPathReference (conceptIdOf concept) rawPath of
-        BundlePath target -> do
-          absolutePath <- tryBundleIo target (requireBundlePath bundleRoot target) >>= either (dieText . renderBundleError) pure
-          exists <- doesFileExist absolutePath
-          unless exists $
-            dieText (conceptPrefix <> "computation names " <> Text.pack target <> ", which the bundle does not hold")
-          Text.IO.putStr =<< Text.IO.readFile absolutePath
-        ExternalUrl scheme ->
+    [ComputationFile rawPath] -> do
+      inventory <- loadBundleInventoryOrExit bundleRoot
+      declaration <- loadBundleVersionOrExit bundleRoot
+      let resolution = resolveFileReference (flip bundleInventoryMember inventory) (frontmatterReferenceContext declaration) (conceptSourcePath concept) rawPath
+      case resolution of
+        ResolvedInBundle target -> do
+          loaded <- tryBundleIo target (requireBundlePath bundleRoot target >>= Text.IO.readFile)
+          either (dieText . renderBundleError) Text.IO.putStr loaded
+        DanglingInBundle target ->
+          dieText (conceptPrefix <> "computation names " <> Text.pack target <> ", which the bundle does not hold")
+        ResolvedExternal scheme ->
           dieText
             ( conceptPrefix
                 <> "computation is a "
                 <> scheme
                 <> " URL; okf has no network access and never fetches a computation"
             )
-        EscapesBundle ->
+        UnresolvableEscape ->
           dieText (conceptPrefix <> "computation names a path that climbs above the bundle root")
-        MalformedPath ->
+        UnresolvableMalformed ->
           dieText (conceptPrefix <> "computation is not a usable path")
     [] ->
       dieText
