@@ -17,6 +17,17 @@ provenance:
       at: 2026-11-21T20:08:21Z
       mode: "update"
       note: "Reconciled v0.3 scope and acceptance cases against the specification and existing compatibility contracts."
+    - model: "gpt-6.2-astra"
+      harness: "codex-cli"
+      at: 2026-11-30T21:33:31Z
+      mode: "update"
+      note: "Bound file selection to the resolver milestone and covered empty declarations and directory targets."
+  reviews:
+    - model: "gpt-6.2-astra"
+      harness: "codex-cli"
+      at: 2026-11-30T21:33:31Z
+      verdict: "approved"
+      note: "Locator acceptance distinguishes absent, unusable and competing computation sources."
 ---
 
 # Locate and inspect OKF v0.3 computation contracts
@@ -60,7 +71,7 @@ The source is SPEC.md (§13 inventories the changes) in `mori://open-knowledge-f
 ## Plan of Work
 
 
-**Milestone 1. Select the file or first qualifying inline fence.** Separate the consumer locator from authoring lint. An explicit computation path takes precedence, even when an inline fence exists. Check local existence via the shared resolver; absence yields missing with no inline fallback. In its absence select the first fenced block under an ATX Computation heading (levels 1–6) before the next equal or shallower heading. Distinguish indented code and setext headings using source positions if the CommonMark tree erased the distinction. Keep diagnostics for extra fences or both forms. Use the common source parser so field examples inside code are ignored.
+**Milestone 1. Select the file or first qualifying inline fence.** Separate the consumer locator from authoring lint. Apply the §11.2 empty-value rule first. Null, an empty string and an empty list each leave the inline locator eligible. A nonempty explicit computation path takes precedence, even when an inline fence exists. Check local existence via the shared resolver; absence yields missing with no inline fallback. In its absence select the first fenced block under an ATX Computation heading (levels 1–6) before the next equal or shallower heading. Distinguish indented code and setext headings using source positions if the CommonMark tree erased the distinction. Keep diagnostics for extra fences or both forms. Use the common source parser so field examples inside code are ignored.
 
 **Milestone 2. Report valid parameters and missing contract parts consistently.** Apply singleton normalization to parameters. A usable entry requires name and type; default required to false. Keep runtime-specific types open. In show and computations, distinguish declaration, missing source, structural eligibility and actual attestation. Missing runtime or attester cannot substantiate a verified run. Preserve the existing frontmatter discovery route. Explain the informative verdict shape (boolean ok, optional reason) in computations help; the reader only inspects definitions.
 
@@ -91,7 +102,7 @@ The listing includes computations/revenue-ytd and inspecting that ID prints its 
 ## Validation and Acceptance
 
 
-In a temp bundle place a local file and a different first fenced block under a level-three heading. show --computation selects the file. Remove the file while keeping its declaration and get missing, then remove the declaration and get the first qualifying fence. Test indented-only, setext, fence after boundary, two fences, and references outside the root. Missing-type parameters are skipped and diagnosed, valid singleton appears with required=false. Verify the report against a concept located outside computations/; no command executes its code.
+In a temp bundle place a local file and a different first fenced block under a level-three heading. show --computation selects the file. Remove the file while keeping its declaration and get missing. A directory is also an unusable file target. With an absent, null, empty-string or empty-list declaration, get the first qualifying fence. Test indented-only, setext, fence after boundary, two fences, and references outside the root. Missing-type parameters are skipped and diagnosed, valid singleton appears with required=false. Verify the report against a concept located outside computations/; no command executes its code.
 
 
 Test incomplete contracts one missing component at a time, including a missing runtime, missing attester and declared file whose target is absent. Inspecting a definition must never present a run as attested. Keep missing parts visible in the report. The help should explain that a consuming runtime surfaces a failed verdict and that the agent may supply declared parameter values only. Check the documented common parameter types alongside a runtime-specific type.
@@ -105,4 +116,4 @@ Run writer and migration examples on temporary bundle copies. Compare the second
 ## Interfaces and Dependencies
 
 
-Start after completion of [docs/plans/78-resolve-okf-references-and-build-the-v0-3-bundle-graph.md](78-resolve-okf-references-and-build-the-v0-3-bundle-graph.md). Consume typed concept traversal, singleton normalization and the bounded resolver. Keep a multi-candidate accessor if authoring lint needs it; consumer commands must use the single locator. Update the computation fixture and okf-cli/help/computations.md together.
+Start after acceptance of the bounded resolver in milestone 1 of [docs/plans/78-resolve-okf-references-and-build-the-v0-3-bundle-graph.md](78-resolve-okf-references-and-build-the-v0-3-bundle-graph.md). Consume typed concept traversal, singleton normalization and the bounded resolver. Keep a multi-candidate accessor if authoring lint needs it; consumer commands must use the single locator. Update the computation fixture and okf-cli/help/computations.md together.

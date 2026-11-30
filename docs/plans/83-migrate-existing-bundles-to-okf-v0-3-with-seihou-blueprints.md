@@ -11,6 +11,18 @@ provenance:
     model: "gpt-6.2-astra"
     harness: "codex-cli"
     at: 2026-11-21T20:10:07Z
+  revisions:
+    - model: "gpt-6.2-astra"
+      harness: "codex-cli"
+      at: 2026-11-30T21:33:31Z
+      mode: "update"
+      note: "Separated the reader upgrade from declaration changes and corrected preview and edge checks."
+  reviews:
+    - model: "gpt-6.2-astra"
+      harness: "codex-cli"
+      at: 2026-11-30T21:33:31Z
+      verdict: "approved"
+      note: "Migration evidence covers old and candidate readers, applicable edges and repeat runs."
 ---
 
 # Migrate existing bundles to OKF v0.3 with Seihou blueprints
@@ -60,7 +72,7 @@ The specification is SPEC.md §§5, 6, 8, 11–13 in `mori://open-knowledge-form
 
 **Milestone 2. Migrate one bundle at a time.** First inventory roots, their exact declarations, descriptors and pin sources, including overrides and validation commands. Distinguish plain bundles from profiled bundles. Teach the prompt to report each bundle’s proposed changes and ambiguities before editing. For undeclared bundles use the actual content and legacy conventions as evidence. Identify v0.1 prerequisites and route profiled v0.1 bundles through the applicable older recipe. A plain v0.2 bundle can migrate using core validation alone. Report unknown future declarations and unresolved profile identities individually. A repository with no eligible bundle completes with a no-op report.
 
-Compare each path field’s old and proposed targets using the candidate reader. For example, if a nested concept’s bare path reaches a known file only through the legacy root fallback, write an explicit root-relative URI reference that reaches that same file. Retain valid file-relative paths. Preserve external URIs and source scope descriptions. Report ambiguous intent, escaping paths and unresolved required targets with the originating field and path. Keep that bundle at its original declaration until resolved. Compare trust before and after using its recorded generation and verification times. Report any tier downgrade, preserving all evidence. Avoid manufacturing verification, resetting deadlines, relabeling house status, or converting the catalog’s supersededBy handle to the format’s superseded_by path.
+Compare each path field’s old and proposed targets using the candidate reader. For example, if a nested concept’s bare path reaches a known file only through the legacy root fallback, write an explicit root-relative URI reference that reaches that same file. Retain valid file-relative paths. Preserve external URIs and source scope descriptions. Report ambiguous intent, escaping paths and unresolved required targets with the originating field and path. Keep that bundle at its original declaration until resolved. Record the pre-upgrade tier with the v0.2-era reader (for the fixture, okf 0.13.0.0), or use its captured output with binary revision and original fixture. Run the candidate against both the original and migrated bundle using the same recorded events. Report any tier downgrade, preserving all evidence. Avoid manufacturing verification, resetting deadlines, relabeling house status, or converting the catalog’s supersededBy handle to the format’s superseded_by path.
 
 Preserve concept IDs, root metadata, comments and unknown nested extension data. Make a descriptor change only when supported by the catalog handoff and the bundle’s policy. Preserve a compatible existing pin where possible. Where an upgrade is needed, preserve local rules and use the verified export and hash. Apply the declaration with okf index only after the proposed bundle passes a trial migration on a copy. Run the repository’s established validation and log checks on the result and report the affected files and command outcomes.
 
@@ -76,7 +88,7 @@ bash scripts/test-blueprints.sh
 just check
 ```
 
-Install the candidate catalog revision into a disposable Seihou configuration before previewing it. From disposable consumer checkouts, render the standalone prompt and each applicable edge. Substitute the affected adoption blueprint and real catalog release window in the second command. A debug render reads the installed copy and can write a receipt in the checkout. Verify the rendered guidance names v0.3 and the correct profile contract.
+Install the candidate catalog revision into a disposable Seihou configuration before previewing it. From disposable consumer checkouts, render the standalone prompt and each applicable edge. Substitute the affected adoption blueprint and real catalog release window in the second command. Seihou 0.16.0.2 previews the installed copy and leaves the manifest untouched in debug mode. Check the manifest before and after preview, then track receipts separately for actual runs. Verify the rendered guidance names v0.3 and the correct profile contract.
 
 ```bash
 seihou agent --debug run migrate-okf-bundles-to-v0-3
@@ -96,7 +108,7 @@ okf trust "$bundle"
 ## Validation and Acceptance
 
 
-Cover a repository with multiple bundles, a plain bundle with no receipt, a profiled ADR bundle with local overrides, a bundle already declaring v0.3, and a repository with no bundles. Include one actionable legacy bare path, one ambiguous target and one historical human review. For an eligible bundle, compare concept IDs, resolved targets, root title/license/extensions and original verification events across migration. Expect the selected root to declare 0.3 and the historical review to lose its current tier. The ADR fixture keeps its house status and replacement handle and passes its actual descriptor under profile enforcement. Verify a blocked bundle has a precise diagnostic and an identical file tree. Check dispatch from an affected adoption blueprint reaches the same contract. Repeat the migration and compare bundle files, profile pins and logs byte for byte. Account separately for Seihou receipts. Capture commands and outcomes in this plan.
+Cover a repository with multiple bundles, a plain bundle with no receipt, a profiled ADR bundle with local overrides, a bundle already declaring v0.3, and a repository with no bundles. Include one actionable legacy bare path, one ambiguous target and one historical human review. For an eligible bundle, compare concept IDs, resolved targets, root title/license/extensions and original verification events across migration. Use an earlier human review as the only verification. Expect human-reviewed with the old reader and unverified with the candidate on both sides of the declaration change. Confirm the migrated root declares 0.3. The ADR fixture keeps its house status and replacement handle and passes its actual descriptor under profile enforcement. Verify a blocked bundle has a precise diagnostic and an identical file tree. For each affected adoption blueprint, exercise a matching edge on a disposable consumer and verify the same migrated bundle with the candidate CLI. A nonmatching window skips the edge. If the catalog inventory finds no affected adoption blueprint, record that evidence and exercise matching and nonmatching dispatch with a fixture-only edge to the shared guidance. Repeat the migration and compare bundle files, profile pins and logs byte for byte. Account separately for Seihou receipts. Capture commands and outcomes in this plan.
 
 
 ## Idempotence and Recovery
@@ -108,4 +120,4 @@ Keep a before-image of each bundle’s affected files in the disposable fixture.
 ## Interfaces and Dependencies
 
 
-Start after [Plan 82](82-support-okf-v0-3-in-the-authoritative-profile-catalog.md) supplies the candidate CLI, tested catalog exports, per-profile version decisions and fixture contracts. Plan 82 owns the descriptors. This child owns migration prompts, versioned upgrade edges, registry wiring, operator documentation and end-to-end migration evidence. Use local candidate sources for pre-release testing. Actual tag publication and migration of live downstream repositories are separate operations.
+Start after completion of [Plan 82](82-support-okf-v0-3-in-the-authoritative-profile-catalog.md) and use its candidate CLI, tested catalog exports, per-profile version decisions and fixture contracts. Plan 82 owns the descriptors. This child owns migration prompts, versioned upgrade edges, registry wiring, operator documentation and end-to-end migration evidence. Use local candidate sources for pre-release testing. Actual tag publication and migration of live downstream repositories are separate operations.

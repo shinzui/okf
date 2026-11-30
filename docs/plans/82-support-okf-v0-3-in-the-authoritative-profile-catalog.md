@@ -22,6 +22,17 @@ provenance:
       at: 2026-11-21T20:11:04Z
       mode: "update"
       note: "Added the Seihou bundle migration deliverable and its catalog handoff."
+    - model: "gpt-6.2-astra"
+      harness: "codex-cli"
+      at: 2026-11-30T21:33:31Z
+      mode: "update"
+      note: "Named the three house missing-type controls, catalog documentation inventory and prerelease acceptance."
+  reviews:
+    - model: "gpt-6.2-astra"
+      harness: "codex-cli"
+      at: 2026-11-30T21:33:31Z
+      verdict: "approved"
+      note: "Catalog compatibility fixtures, generated artifacts and local handoff have verifiable gates."
 ---
 
 # Support OKF v0.3 in the authoritative profile catalog
@@ -65,9 +76,9 @@ The source is SPEC.md (§13 inventories the changes) in `mori://open-knowledge-f
 ## Plan of Work
 
 
-**Milestone 1. Prove compatibility against the current catalog and assemble the v0.3 profile.** First run the existing fixtures with the newly built CLI. Include the published profiles mori://shinzui/okf-profiles/profiles/architecture-decisions, mori://shinzui/okf-profiles/profiles/postgresql and mori://shinzui/okf-profiles/profiles/verification-evidence. House Accepted and the reviews family survive. PostgreSQL uses the format lifecycle. Preserve exact diagnostics in single-failure rejection cases. Inventory every descriptor’s okfVersion, requireBundleVersion, timestamp format, closed vocabularies and references. Record which can continue at 0.2 and which opt into 0.3, with the reason. Existing frozen imports stay reproducible.
+**Milestone 1. Prove compatibility against the current catalog and assemble the v0.3 profile.** First run the existing fixtures with the newly built CLI. Include the published profiles mori://shinzui/okf-profiles/profiles/architecture-decisions, mori://shinzui/okf-profiles/profiles/postgresql and mori://shinzui/okf-profiles/profiles/verification-evidence. House Accepted and the reviews family survive. PostgreSQL uses the format lifecycle. Preserve exact diagnostics in single-failure rejection cases. Run the existing bug-reports, failure-modes and reviews missing-type fixtures under their own enforced profiles. Each untyped record carries its house ID and must still fail its required-type rule. With plain validation the same file yields an advisory and zero concepts. Inventory every descriptor’s okfVersion, requireBundleVersion, timestamp format, closed vocabularies and references. Record which can continue at 0.2 and which opt into 0.3, with the reason. Existing frozen imports stay reproducible.
 
-**Milestone 2. Exercise catalog exports, fixtures and generated documentation.** Add Profile/V03.dhall and an assembled profiles/okf-v0-3.dhall next to the v0.2 exports, wired through package.dhall, catalog metadata in mori.dhall, documentation generation and selection. Use the candidate schema locally for compatibility testing before selecting any published pin. Permit all §5 timestamp forms and singleton families in the format descriptor. A house profile can impose additional authoring rules. Keep house status, reviews and optional legacy timestamp in their own profiles; separate generic format support from domain-specific computation policy. Migrate a house descriptor only with its version declaration, minimum bundle declaration where intended, valid fixture, isolated rejections, guidance and generated docs in one change. Cover bootstrap selecting the new profile from a local registry and the offline snapshot handoff after a real tagged catalog is available.
+**Milestone 2. Exercise catalog exports, fixtures and generated documentation.** Add Profile/V03.dhall and an assembled profiles/okf-v0-3.dhall next to the v0.2 exports, wired through package.dhall, catalog metadata in mori.dhall, documentation generation and selection. Add the new export and output directory to scripts/profile-docs-catalog.json before running just docs. Check that publication.json includes the regenerated reference. The generated documentation bundle has its own format declaration, independent of the version described by its pages. Use the candidate schema locally for compatibility testing before selecting any published pin. Permit all §5 timestamp forms and singleton families in the format descriptor. A house profile can impose additional authoring rules. Keep house status, reviews and optional legacy timestamp in their own profiles; separate generic format support from domain-specific computation policy. Migrate a house descriptor only with its version declaration, minimum bundle declaration where intended, valid fixture, isolated rejections, guidance and generated docs in one change. Accept this milestone using a local candidate registry. Record the offline snapshot steps for the subsequent tagged release so the consumer migration can start before publication.
 
 
 ## Concrete Steps

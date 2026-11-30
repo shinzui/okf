@@ -17,6 +17,17 @@ provenance:
       at: 2026-11-21T20:08:21Z
       mode: "update"
       note: "Reconciled v0.3 scope and acceptance cases against the specification and existing compatibility contracts."
+    - model: "gpt-6.2-astra"
+      harness: "codex-cli"
+      at: 2026-11-30T21:33:31Z
+      mode: "update"
+      note: "Specified the index writer callers and distinguished repairable declarations from invalid YAML."
+  reviews:
+    - model: "gpt-6.2-astra"
+      harness: "codex-cli"
+      at: 2026-11-30T21:33:31Z
+      verdict: "approved"
+      note: "Header preservation and repair are verifiable through the existing write paths."
 ---
 
 # Preserve OKF root index metadata during regeneration
@@ -62,7 +73,7 @@ The source is SPEC.md (§13 inventories the changes) in `mori://open-knowledge-f
 
 **Milestone 1. Read root metadata and distinguish malformed input from an absent header.** Expose a root-only metadata view over the original header. Read optional title, description, license and okf_version, plus arbitrary extension values. License accepts an SPDX expression or in-bundle file path. Keep metadata scoped to the bundle. Preserve readBundleVersion for old callers. Feed malformed-present header diagnostics to validation and refuse unsafe regeneration before writing indexes.
 
-**Milestone 2. Regenerate the root index without losing metadata.** Use the original header in renderBundleIndexesWith and writeBundleIndexesWith. Without an override copy the full header, including comments and unusual quoting. With --okf-version replace or insert only that mapping member, including when it was previously unparseable. For a headerless or absent root keep existing generation behavior. Feed the same renders into CLI preview, drift checks, write and profile init. Nested listings get no root metadata. Exercise links generated for filenames needing URI encoding with the reference resolver when integrated.
+**Milestone 2. Regenerate the root index without losing metadata.** Use the original header in renderBundleIndexesWith and writeBundleIndexesWith. Without an override copy the full header, including comments and unusual quoting. With --okf-version replace or insert only that mapping member, including when it was previously unparseable. For a headerless or absent root keep existing generation behavior. Use the same root-header policy in index preview and write, profile init, and the index regeneration performed by profile document --write. Compare the preview with the written file in a temporary bundle to check for drift. Nested listings get no root metadata. Exercise links generated for filenames needing URI encoding with the reference resolver when integrated.
 
 
 ## Concrete Steps
@@ -87,13 +98,13 @@ cabal run exe:okf -- index "$work/bundle" --write
 head -5 "$work/bundle/index.md"
 ```
 
-The first five lines retain the declaration, title and description for Acme Retail.
+The root header retains the declaration, title and description for Acme Retail. Compare the complete header in the byte-preservation test below.
 
 
 ## Validation and Acceptance
 
 
-Use a temporary nested bundle whose root has a license path, a quoted numeric-looking title, a nested extension, comment, and no version. Compare the frontmatter bytes before and after index --write. Repeat with --okf-version 0.3 and compare everything except the declaration. Second identical run produces the same files. Malformed root metadata yields nonzero and leaves existing indexes intact. Also exercise a root with only metadata and a missing root index.
+Use a temporary nested bundle whose root has a license path, a quoted numeric-looking title, a nested extension, comment, and no version. Compare the frontmatter bytes before and after index --write. Repeat with --okf-version 0.3 and compare everything except the declaration. Second identical run produces the same files. Invalid YAML or a non-mapping root header yields nonzero and leaves existing indexes intact, even with an override. In a valid mapping an unreadable okf_version value survives an ordinary write and can be repaired by an explicit override. A headingless body can be regenerated independently of this guard. Also exercise a root with only metadata and a missing root index.
 
 
 Close the empty-directory case explicitly. Section 8 says that an index body has at least one heading section. The existing [empty-index contract](75-generate-bundle-artifacts-without-whitespace-cleanup.md) emits zero bytes or only a version header. When generating v0.3 indexes for a declared or explicitly targeted v0.3 bundle, give an empty listing a section heading (for example `# Files`), including when the root carries only metadata. Exercise the normal write, validate and second-write cycle. Keep legacy byte-level fixtures under their old declaration. Assert that a nested index with frontmatter receives a reserved-file diagnostic and that missing optional indexes are accepted. Cover both an SPDX expression and a relative license filename. Neither produces a concept graph edge.

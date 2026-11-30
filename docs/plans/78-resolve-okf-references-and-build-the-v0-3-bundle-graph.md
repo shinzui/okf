@@ -17,6 +17,17 @@ provenance:
       at: 2026-11-21T20:08:21Z
       mode: "update"
       note: "Reconciled v0.3 scope and acceptance cases against the specification and existing compatibility contracts."
+    - model: "gpt-6.2-astra"
+      harness: "codex-cli"
+      at: 2026-11-30T21:33:31Z
+      mode: "update"
+      note: "Defined the resolver milestone handoff and covered both link producers."
+  reviews:
+    - model: "gpt-6.2-astra"
+      harness: "codex-cli"
+      at: 2026-11-30T21:33:31Z
+      verdict: "approved"
+      note: "Resolver layering, version selection, URI round trips and graph ownership agree."
 ---
 
 # Resolve OKF references and build the v0.3 bundle graph
@@ -60,9 +71,9 @@ The source is SPEC.md (§13 inventories the changes) in `mori://open-knowledge-f
 ## Plan of Work
 
 
-**Milestone 1. Resolve URI references against a bounded inventory.** Build a resolver taking the originating file, raw URI reference, body/field context, actual VersionDeclaration and bundle inventory. Resolve any scheme externally, / at root and relative paths from the containing file. Handle fragments, case-sensitive lookup, percent-encoded segments, reserved characters and traversal safely after decoding. Probe only the bounded inventory. If a relative field misses locally, try root only for absent or declared <=0.2. Define malformed and future declaration behavior explicitly (no legacy retry). Never retry body links. Preserve local-first priority even when a conflicting root file exists.
+**Milestone 1. Resolve URI references against a bounded inventory.** Build a resolver taking the originating file, raw URI reference, body/field context, actual VersionDeclaration and bundle inventory. Resolve any scheme externally, / at root and relative paths from the containing file. Handle fragments, case-sensitive lookup, percent-encoded segments, reserved characters and traversal safely after decoding. Probe only the bounded inventory. If a relative field misses locally, try root only for absent or declared <=0.2. Define malformed and future declaration behavior explicitly (no legacy retry). Never retry body links. At the end of this milestone expose the raw superseded_by path and the same target-selection operation to lifecycle and computation callers. Preserve the layering in ADR 12 by passing inventory membership and the compatibility decision into Okf.Path. Compute the decision from the actual declaration in its caller. This keeps Okf.Index free to use URI rendering without introducing an import cycle. Preserve local-first priority even when a conflicting root file exists.
 
-**Milestone 2. Emit concept-to-concept edges and reconcile diagnostics.** Centralize enumeration of resource, sources[].resource, computation, executor.resource, attester.resource and superseded_by. Source prose descriptors are legitimate and generate no missing-path warning. Graph edges are untyped and unique; include body inline/reference links and all field targets that actually resolve to concepts. Keep assets, directories, reserved and untyped Markdown valid targets. Broken links remain consumable and conformant; present them as authoring diagnostics through strict validation. Update ADR 12, CLI graph path, indexes’ URI emission and the profile resolver’s applicable context, preserving opt-in house scheme restrictions.
+**Milestone 2. Emit concept-to-concept edges and reconcile diagnostics.** Centralize enumeration of resource, sources[].resource, computation, executor.resource, attester.resource and superseded_by. Source prose descriptors are legitimate and generate no missing-path warning. Graph edges are untyped and unique; include body inline/reference links and all field targets that actually resolve to concepts. Keep assets, directories, reserved and untyped Markdown valid targets. Broken links remain consumable and conformant; present them as authoring diagnostics through strict validation. Update ADR 12, CLI graph path, URI emission in Index.hs and Okf.ConceptId.renderConceptLinkTarget (used by profile documentation), and the profile resolver’s applicable context, preserving opt-in house scheme restrictions.
 
 
 ## Concrete Steps
@@ -94,7 +105,7 @@ Use a copy with the body link removed from metrics/gross-margin-legacy. Its edge
 Graph a nested concept that names the same target by body link with fragment and by metadata. Expect one directed edge. Test each field independently including a source mapping and a replacement. An encoded space resolves to a filename with a space; wiki syntax, images, assets, missing targets, URLs and prose add zero edges. Run undeclared, 0.2, 0.3, future and malformed declarations over a root-only bare target. Repeat with a shadowing local file. Check the actual graph and strict diagnostic agree on the selected path. Assert an escaped or encoded outside path triggers no local read.
 
 
-Include ordinary concepts and assets under references/ as well as in other directories. Confirm that the directory has no special lookup behavior. A typed document linked across sibling directories creates an edge from the referring concept to the target while each retains its own directory parent. Exercise relative and root-relative references on a case-insensitive host using inventory spelling for the comparison. A reference with the wrong case must miss even when the host could open that filename.
+Include ordinary concepts and assets under references/ as well as in other directories. Confirm that the directory has no special lookup behavior. A typed document linked across sibling directories creates an edge from the referring concept to the target while each retains its own directory parent. Exercise relative and root-relative references on a case-insensitive host using inventory spelling for the comparison. A reference with the wrong case must miss even when the host could open that filename. Round-trip a generated index link and a link from renderConceptLinkTarget for a filename containing a space or literal #. Each must reach the original, unencoded concept ID exactly once.
 
 ## Idempotence and Recovery
 
@@ -105,4 +116,4 @@ Run writer and migration examples on temporary bundle copies. Compare the second
 ## Interfaces and Dependencies
 
 
-Start after completion of [docs/plans/76-read-and-edit-mixed-okf-v0-3-bundles-safely.md](76-read-and-edit-mixed-okf-v0-3-bundles-safely.md). Own the version-aware resolver, path-field inventory, URI emission and graph interface. Offer context-taking graph/validation APIs with documented behavior for existing pure callers. The lifecycle reader can expose the raw replacement value via the same field accessor; the resolver owns target lookup, including for computation inspection.
+Start after completion of [docs/plans/76-read-and-edit-mixed-okf-v0-3-bundles-safely.md](76-read-and-edit-mixed-okf-v0-3-bundles-safely.md). Own the version-aware resolver, path-field inventory, URI emission and graph interface. Offer context-taking graph/validation APIs with documented behavior for existing pure callers. The lifecycle reader consumes the raw replacement value from milestone 1; the resolver owns target lookup, including for computation inspection.

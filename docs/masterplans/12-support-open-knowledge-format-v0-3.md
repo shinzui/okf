@@ -21,6 +21,17 @@ provenance:
       at: 2026-11-21T20:11:04Z
       mode: "update"
       note: "Added the Seihou bundle migration deliverable and its catalog handoff."
+    - model: "gpt-6.2-astra"
+      harness: "codex-cli"
+      at: 2026-11-30T21:33:31Z
+      mode: "update"
+      note: "Aligned resolver milestones, house-profile validation and the migration trust baseline."
+  reviews:
+    - model: "gpt-6.2-astra"
+      harness: "codex-cli"
+      at: 2026-11-30T21:33:31Z
+      verdict: "approved"
+      note: "Revised eight-child sequence agrees with the specification, repository contracts and catalog handoffs."
 ---
 
 # Support Open Knowledge Format v0.3
@@ -69,33 +80,37 @@ Use these cases to check the scope of implementation. Child plans own the detail
 | 76 | Read and edit mixed OKF v0.3 bundles safely | [docs/plans/76-read-and-edit-mixed-okf-v0-3-bundles-safely.md](../plans/76-read-and-edit-mixed-okf-v0-3-bundles-safely.md) | None | Not Started |
 | 77 | Preserve OKF root index metadata during regeneration | [docs/plans/77-preserve-okf-root-index-metadata-during-regeneration.md](../plans/77-preserve-okf-root-index-metadata-during-regeneration.md) | 76 | Not Started |
 | 78 | Resolve OKF references and build the v0.3 bundle graph | [docs/plans/78-resolve-okf-references-and-build-the-v0-3-bundle-graph.md](../plans/78-resolve-okf-references-and-build-the-v0-3-bundle-graph.md) | 76 | Not Started |
-| 79 | Derive current verification, freshness and lifecycle for OKF v0.3 | [docs/plans/79-derive-current-verification-freshness-and-lifecycle-for-okf-v0-3.md](../plans/79-derive-current-verification-freshness-and-lifecycle-for-okf-v0-3.md) | 76 to start, 78 for milestone 2 | Not Started |
-| 80 | Locate and inspect OKF v0.3 computation contracts | [docs/plans/80-locate-and-inspect-okf-v0-3-computation-contracts.md](../plans/80-locate-and-inspect-okf-v0-3-computation-contracts.md) | 78 | Not Started |
+| 79 | Derive current verification, freshness and lifecycle for OKF v0.3 | [docs/plans/79-derive-current-verification-freshness-and-lifecycle-for-okf-v0-3.md](../plans/79-derive-current-verification-freshness-and-lifecycle-for-okf-v0-3.md) | 76 to start, 78 milestone 1 for milestone 2 | Not Started |
+| 80 | Locate and inspect OKF v0.3 computation contracts | [docs/plans/80-locate-and-inspect-okf-v0-3-computation-contracts.md](../plans/80-locate-and-inspect-okf-v0-3-computation-contracts.md) | 78 milestone 1 | Not Started |
 | 81 | Enable and demonstrate OKF v0.3 across the toolchain | [docs/plans/81-enable-and-demonstrate-okf-v0-3-across-the-toolchain.md](../plans/81-enable-and-demonstrate-okf-v0-3-across-the-toolchain.md) | 77, 78, 79, 80 | Not Started |
 | 82 | Support OKF v0.3 in the authoritative profile catalog | [docs/plans/82-support-okf-v0-3-in-the-authoritative-profile-catalog.md](../plans/82-support-okf-v0-3-in-the-authoritative-profile-catalog.md) | 81 | Not Started |
 | 83 | Migrate existing bundles to OKF v0.3 with Seihou blueprints | [docs/plans/83-migrate-existing-bundles-to-okf-v0-3-with-seihou-blueprints.md](../plans/83-migrate-existing-bundles-to-okf-v0-3-with-seihou-blueprints.md) | 82 | Not Started |
 
 ## Dependency Graph
 
-Start with 76. Its bounded traversal and source-preserving frontmatter support are shared by 77 and 78. The timestamp and actor work in 79 can proceed alongside both. Milestone 2 of 79 additionally requires completed 78 for replacement traversal. Plan 80 starts once 78 supplies the resolver. After 77–80 pass, 81 can enable the format ceiling and produce a candidate CLI. Plan 82 consumes that binary to test the catalog with its existing pinned descriptors and its new exports. Plan 83 consumes the tested v0.3 catalog exports and profile migration decisions from 82 to package and exercise the migration instructions. These are hard prerequisites. Other ordering is discretionary.
+Start with 76. Its bounded traversal and source-preserving frontmatter support are shared by 77 and 78. The timestamp and actor work in 79 can proceed alongside both. Milestone 1 of 78 is accepted when a nested reference resolves against the bounded inventory under the correct version policy, including the legacy root retry. That milestone unlocks replacement traversal in 79 milestone 2 and file selection in 80. The graph edges and generated links in 78 milestone 2 can proceed alongside them. After 77–80 pass, 81 can enable the format ceiling and produce a candidate CLI. Plan 82 consumes that binary to test the catalog with its existing pinned descriptors and its new exports. Plan 83 consumes the tested v0.3 catalog exports and profile migration decisions from 82 to package and exercise the migration instructions. These are hard prerequisites. Other ordering is discretionary.
 
 ## Integration Points
 
-Plan 76 owns document classification, retained source and inventory membership in Okf.Document and Okf.Bundle. In Plan 77, exercise one real root header through index preview and write before generalizing override handling. Plan 78 owns URI decoding and encoding, target selection and graph membership. It wires URI emission into index links after coordinating with 77. Plan 79 owns the lifecycle accessor and replacement policy. Both graph and lifecycle must use one extraction of superseded_by and the same bounded resolver. Plan 80 uses that resolver in show --computation. Test a nested file target through the CLI before expanding the locator cases.
+Plan 76 owns document classification, retained source and inventory membership in Okf.Document and Okf.Bundle. In Plan 77, exercise one real root header through index preview and write before generalizing override handling. Plan 78 owns URI decoding and encoding, target selection and graph membership. It wires URI emission into index links after coordinating with 77. Plan 79 owns the derived lifecycle view and its replacement policy. Plan 78 milestone 1 supplies the raw replacement path accessor and resolver to both consumers. Plan 78 milestone 2 emits the graph edge and Plan 79 decides when to follow it in a current-knowledge view. Plan 80 uses that resolver in show --computation. Test a nested file target through the CLI before expanding the locator cases.
+
+Plan 76 retains paths and parsed frontmatter for untyped Markdown separately from the concept list. Plan 81 uses those diagnostics when an explicitly selected house profile identifies an untyped record by its document ID field and requires a type. Plan 82 checks the existing missing-type rejections against the same CLI.
 
 Plan 81 owns shared profile interpreter behavior, backwards decoding, local guidance and the binary handoff. Plan 82 owns the catalog descriptor exports and corpus validation. Compare the local reference descriptor and catalog v0.3 descriptor on the same set of valid and invalid inputs. mori://shinzui/okf-profiles/profiles/okf-v0-2 is already published. The catalog places shared families in one module, preserves house status vocabularies, and distinguishes independent reviews from format verification. Carry those constraints into the migration (mori://shinzui/okf-profiles/okf/adrs/concepts/ADR-1, mori://shinzui/okf-profiles/okf/adrs/concepts/ADR-2, mori://shinzui/okf-profiles/okf/adrs/concepts/ADR-3, mori://shinzui/okf-profiles/okf/adrs/concepts/ADR-4, mori://shinzui/okf-profiles/okf/adrs/concepts/ADR-5). Explicit closed-field policies are house rules. Preserve their existing enforcement while the generic consumer accepts extensions at every depth. No bulk relabeling of catalog profiles follows from raising the core ceiling.
 
-Plan 82 supplies profile pins, compatible house vocabularies and fixture contracts. Plan 83 owns the standalone Seihou blueprint, applicable adoption-blueprint edges and consumer migration tests. Both entry points use the same bundle migration guidance. Blueprint release windows follow [catalog ADR 7](mori://shinzui/okf-profiles/okf/adrs/concepts/ADR-7).
+Plan 82 supplies profile pins, compatible house vocabularies and fixture contracts. Plan 83 owns the standalone Seihou blueprint, applicable adoption-blueprint edges and consumer migration tests. Both entry points use the same bundle migration guidance. For the trust comparison, capture the old reader’s tier on the original content, then run the candidate on that same input and on the migrated copy. Changing the declaration alone cannot change the candidate’s tier. Blueprint release windows follow [catalog ADR 7](mori://shinzui/okf-profiles/okf/adrs/concepts/ADR-7).
 
 As implementation changes the decisions, revise the local ADRs about legacy fallback, trust, versioning, paths and assets. Record the treatment of unknown generation times, root-header preservation and profile compatibility where those decisions will govern future changes. The catalog records its own durable migration choices.
 
 ## Progress
 
-Planning complete. Plan 76 is ready. The final gates are a real v0.3 bundle read/write round trip, catalog validation with the candidate CLI, and a migration of a disposable consumer checkout that is clean on a second run.
+Validated against upstream snapshot `527e81a` and the catalog fixtures on 2026-11-30. All eight children are Not Started. Plan 76 is ready. The final gates are a real v0.3 bundle read/write round trip, catalog validation with the candidate CLI, and a migration of a disposable consumer checkout that is clean on a second run.
 
 ## Surprises & Discoveries
 
 On the supplied Acme Retail bundle, okf v0.13.0.0 (e0dd9e3) prints `OK: 9 concepts (okf_version 0.3)`, while trust reports `unparseable stale_after 2026-12-31T00:00:00Z` for metrics/gross-margin. The existing graph already shows its legacy replacement relationship through a body link. Remove the duplicate body link in a temporary copy when testing the metadata-only edge.
+
+On 2026-11-30 the current CLI rejected a plain README added to a disposable Acme copy and index regeneration removed the root title and description. The catalog’s v0.2 Bug Report rejection fixture also failed, correctly, with a profile-required type diagnostic. Plans 76, 77 and 81 use these distinct outcomes as controls.
 
 ## Decision Log
 
@@ -104,5 +119,7 @@ On the supplied Acme Retail bundle, okf v0.13.0.0 (e0dd9e3) prints `OK: 9 concep
 2026-11-21. Coverage audit added explicit cases for reserved files, optional legacy behavior, timestamp boundaries and house replacement handles. The seven work streams and their dependencies still apply.
 
 2026-11-21. Added Plan 83 as an independently testable consumer migration deliverable. A catalog profile can describe a valid v0.3 bundle while an existing v0.2 bundle still needs path repairs and an explicit version transition.
+
+2026-11-30. Validated the eight-plan sequence. Made the bounded resolver a milestone handoff, carried untyped house records through explicit profile validation, and separated reader upgrades from bundle edits in the migration evidence.
 
 ## Outcomes & Retrospective

@@ -17,6 +17,17 @@ provenance:
       at: 2026-11-21T20:08:21Z
       mode: "update"
       note: "Reconciled v0.3 scope and acceptance cases against the specification and existing compatibility contracts."
+    - model: "gpt-6.2-astra"
+      harness: "codex-cli"
+      at: 2026-11-30T21:33:31Z
+      mode: "update"
+      note: "Retained untyped validation inputs and added reserved-index, writer and legacy fixture checks."
+  reviews:
+    - model: "gpt-6.2-astra"
+      harness: "codex-cli"
+      at: 2026-11-30T21:33:31Z
+      verdict: "approved"
+      note: "Classification and filesystem acceptance cover mixed bundles and downstream validation inputs."
 ---
 
 # Read and edit mixed OKF v0.3 bundles safely
@@ -60,7 +71,7 @@ The source is SPEC.md (§13 inventories the changes) in `mori://open-knowledge-f
 ## Plan of Work
 
 
-**Milestone 1. Classify bundle members consistently and contain filesystem access.** Share the §3.2 predicate across discovery, walkers, index input, profile and CLI loading. Skip untyped Markdown in result sets and surface a path-specific advisory in validation. Keep malformed or unterminated YAML, non-mappings and invalid reserved files distinguishable from ordinary prose. Inspect every reserved index and log during conformance validation, including nested ones. A log has no frontmatter. Exclude dot components from inventory, log, concept and directory walks. Give all readers and index/log writers a common containment policy for direct paths and symlinks, including dangling links and directory cycles. Exercise discovery and index generation against a temporary sibling sentinel.
+**Milestone 1. Classify bundle members consistently and contain filesystem access.** Share the §3.2 predicate across discovery, walkers, index input, profile and CLI loading. Skip untyped Markdown in result sets and surface a path-specific advisory in validation. Keep malformed or unterminated YAML, non-mappings and invalid reserved files distinguishable from ordinary prose. Inspect every reserved index and log during conformance validation, including nested ones. A log has no frontmatter. Exclude dot components from inventory, log, concept and directory walks. Give all readers and index/log writers a common containment policy for direct paths and symlinks, including dangling links and directory cycles. Keep the paths and parsed mappings of untyped candidates available to validation separately from the concept list. A later explicit profile check needs to distinguish a house record carrying its document ID from an ordinary README. Exercise discovery, index generation and the public writeBundle path used by profile document against a temporary sibling sentinel.
 
 **Milestone 2. Preserve extension data and normalize conformant inputs.** In Document.hs test exact delimiter lines with LF/CRLF, UTF-8, YAML 1.2 core scalar meanings, duplicate keys at both levels, and custom tags. Use Mori to inspect the pinned YAML/frontmatter parser before choosing a parser adjustment. Produce unambiguous string scalars, no duplicate keys or custom tags. Keep arbitrary mapping keys at every depth, including x- keys. Distinguish new deterministic serialization from edits to a loaded document. Preserve original untouched values where practical, and merge nested edits without losing unknown members. Supply a shared empty/null and singleton-list projection for tags, sources, verified and parameters, retaining raw mappings for warnings and explicit house rules. Exercise optionalListOfText and checkSources in Okf.Validation alongside the typed readers. Unknown vocabulary or malformed optional-family members can produce advisories while permissive conformance succeeds. Coordinate Markdown parsing for CommonMark, GFM tables and footnotes across all inspectors.
 
@@ -91,10 +102,10 @@ The supplied corpus lists nine concepts. After adding an untyped README to a tem
 ## Validation and Acceptance
 
 
-Create a fixture with one typed document, untyped README and SKILL, an image, hidden typed files and reserved files. concepts and graph list exactly one node, validation warns about prose and succeeds. Invalid YAML in an otherwise untyped candidate and frontmatter on log.md produce validation errors. Put an external file and directory behind symlinks and check no contents enter any report or change on regeneration. A scalar tag containing a comma is one tag. Change a known member of a record with nested unknown keys, reload it and compare the unaffected values and source spelling. Exercise duplicate, numeric-looking and boolean-looking strings in parser/producer tests.
+Create a fixture with one typed document, untyped README and SKILL, an image, hidden typed files and reserved files. concepts and graph list exactly one node, validation warns about prose and succeeds. Update the legacy invalid-missing-type bundle test to assert a skipped file and a validation advisory. Retain the direct document validator’s missing-type check for callers that explicitly validate a concept. Invalid YAML in an otherwise untyped candidate and frontmatter on log.md produce validation errors. Put an external file and directory behind symlinks and check no contents enter any report or change on regeneration. A scalar tag containing a comma is one tag. Change a known member of a record with nested unknown keys, reload it and compare the unaffected values and source spelling. Exercise duplicate, numeric-looking and boolean-looking strings in parser/producer tests.
 
 
-Exercise the §11.2 consumer rules with a concept whose only field is an unfamiliar nonempty type and a bundle with no index. Both must load. Run null, empty string and empty list through each optional family. In a mixed list, keep valid entries when a sibling lacks its required member. Check generated.by, verified.by and verified.at, sources.resource, and parameters.name and parameters.type through their owning readers. Keep original values available to the writer and report malformed members without failing permissive conformance. Confirm index.md and log.md remain reserved even when they carry a type. Validate a log with real calendar dates in descending order and plain prose bullets. Verify an impossible date and a frontmatter-bearing log have path-specific diagnostics. Check a footnote joined to a source by ID after sources are reordered, and a Markdown table containing a concept link.
+Exercise the §11.2 consumer rules with a concept whose only field is an unfamiliar nonempty type and a bundle with no index. Both must load. Run null, empty string and empty list through each optional family. In a mixed list, keep valid entries when a sibling lacks its required member. Check generated.by, verified.by and verified.at, sources.resource, and parameters.name and parameters.type through their owning readers. Keep original values available to the writer and report malformed members without failing permissive conformance. Confirm index.md and log.md remain reserved even when they carry a type. For a declared v0.3 bundle, diagnose an existing root or nested index whose body has no heading, including a metadata-only index. The later index-writer plan repairs a structurally valid header with an empty body. Keep the earlier empty-index fixtures usable under their legacy declarations. Validate a log with real calendar dates in descending order and plain prose bullets. Verify an impossible date and a frontmatter-bearing log have path-specific diagnostics. Check a footnote joined to a source by ID after sources are reordered, and a Markdown table containing a concept link.
 
 ## Idempotence and Recovery
 
