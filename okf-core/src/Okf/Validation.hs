@@ -25,29 +25,27 @@ import Okf.Bundle
   ( BundleInventory,
     Concept,
     LogFile,
-    bundleInventoryMember,
-    conceptAttester,
-    conceptComputation,
+    bundleInventoryContainsPath,
     conceptDocument,
-    conceptExecutor,
     conceptIdOf,
-    conceptResource,
+    conceptPathFields,
     conceptSourcePath,
     logContent,
     logSourcePath,
   )
-import Okf.ConceptId (ConceptId)
+import Okf.ConceptId (ConceptId, conceptIdFromFilePath)
 import Okf.Document
-import Okf.Graph (danglingReferences, duplicateConceptIds)
+import Okf.Graph (danglingBodyPaths, duplicateConceptIds)
 import Okf.Index
   ( OkfVersion (..),
     VersionDeclaration (..),
+    frontmatterReferenceContext,
     renderOkfVersion,
     supportedOkfVersion,
   )
 import Okf.Log (Log (logDays), LogDay (logDate), LogValidationError, validateLog)
 import Okf.Markdown (extractFootnoteLabels, footnoteLabelsUsed)
-import Okf.Path (PathResolution (..), resolvePathReference)
+import Okf.Path (PathResolution (..), resolveFileReference, rootRelativeAlternative)
 import Okf.Prelude
 import System.FilePath qualified as FilePath
 
@@ -139,6 +137,7 @@ data BundleValidationError
     DocumentInvalid ConceptId ValidationError
   | -- | A source concept links to a target that is not present in the bundle.
     DanglingReference ConceptId ConceptId
+  | DanglingBodyPath ConceptId FilePath
   | -- | A path-valued frontmatter field (specification §6.2) names a bundle path
     -- that no file in the bundle matches. Carries the concept, the frontmatter
     -- field path as written (@resource@, or @executor.resource@), the resolved
@@ -276,7 +275,7 @@ validateBundle profile declaration inventory concepts =
     gate = versionGate declaration
     frontmatterPaths = case profile of
       PermissiveConformance -> []
-      StrictAuthoring -> danglingFrontmatterPaths inventory concepts
+      StrictAuthoring -> danglingFrontmatterPaths declaration inventory concepts
     perDocument =
       [ DocumentInvalid (conceptIdOf concept) err
       | concept <- concepts,
@@ -284,7 +283,14 @@ validateBundle profile declaration inventory concepts =
           validateDocument profile (conceptDocument concept)
             <> legacyFieldsUnderDeclaredVersion profile gate (conceptDocument concept)
       ]
-    dangling = uncurry DanglingReference <$> danglingReferences concepts
+    dangling = case profile of
+      PermissiveConformance -> []
+      StrictAuthoring -> map missingLink (danglingBodyPaths inventory concepts)
+    missingLink (source, path)
+      | FilePath.takeExtension path == ".md",
+        Right target <- conceptIdFromFilePath path =
+          DanglingReference source target
+      | otherwise = DanglingBodyPath source path
     duplicates = DuplicateConceptId <$> duplicateConceptIds concepts
     versionErrors = case profile of
       PermissiveConformance -> []
@@ -292,101 +298,18 @@ validateBundle profile declaration inventory concepts =
         [BundleVersionUnparseable rawVersion | VersionUnparseable rawVersion <- [declaration]]
           <> [BundleVersionNotUnderstood version | Just version <- [gateNotUnderstood gate]]
 
--- | Strict-mode check that a path-valued frontmatter field names a file the
--- bundle actually holds (specification §6.2).
---
--- Strict-mode only, and deliberately not gated on the bundle declaring
--- @okf_version: "0.2"@. Every other version-sensitive check asks
--- 'gateDeclaresAtLeast' rather than testing the declaration, and this one is the
--- exception worth naming: neither @resource@ nor the §6.2 path grammar is a v0.2
--- addition, so a dangling @resource@ is just as wrong in an undeclared bundle,
--- which is the shape of almost every bundle in existence.
---
--- Only 'DanglingInBundle' is reported. The three other unresolved outcomes are
--- passed over on purpose, and it is not an oversight:
---
--- * 'UnresolvableEscape' and 'UnresolvableMalformed' would fire on correct
---   documents. §4.1 defines @resource@ as "a URI that uniquely identifies the
---   underlying asset", and a producer writing a bare @analytics.tables.orders@
---   is writing a legitimate §4.1 value that carries no scheme and so classifies
---   as a bundle path. Only the dangling case is safe to report, because it means
---   the value looks exactly like a bundle path and there is simply no such file.
---
--- * 'ResolvedExternal' is resolved: okf has no network access and never fetches.
-danglingFrontmatterPaths :: BundleInventory -> [Concept] -> [BundleValidationError]
-danglingFrontmatterPaths inventory concepts =
-  [ DanglingFrontmatterPath
-      (conceptIdOf concept)
-      fieldName
-      target
-      (bundleRelativeAlternative existsInBundle (conceptIdOf concept) rawValue target)
+-- | Lint unresolved paths in strict authoring. Source resources can also
+-- describe a scope, so their unresolved form is accepted.
+danglingFrontmatterPaths :: VersionDeclaration -> BundleInventory -> [Concept] -> [BundleValidationError]
+danglingFrontmatterPaths declaration inventory concepts =
+  [ DanglingFrontmatterPath (conceptIdOf concept) fieldName target (rootRelativeAlternative exists rawValue)
   | concept <- concepts,
-    (fieldName, rawValue) <- pathValuedFields concept,
-    DanglingInBundle target <-
-      [resolvePathReference existsInBundle (conceptIdOf concept) rawValue]
+    (fieldName, rawValue) <- conceptPathFields concept,
+    fieldName /= "sources[].resource",
+    DanglingInBundle target <- [resolveFileReference exists (frontmatterReferenceContext declaration) (conceptSourcePath concept) rawValue]
   ]
   where
-    existsInBundle = flip bundleInventoryMember inventory
-
--- | For a relative value that resolved to nothing, the bundle-relative target
--- the same text /would/ have named had it been written with a leading @\/@ —
--- when that target is a file the bundle actually holds.
---
--- Specification §10.2's worked example writes
--- @executor.resource: references\/skills\/run-on-bq.md@ and §10.4 puts
--- computations under @computations\/@, so a bundle assembled from the
--- specification's own text names @computations\/references\/skills\/run-on-bq.md@
--- and is told about a path nobody wrote. §6.2 defines exactly three forms and
--- resolution is unchanged; this only lets the diagnostic name the spelling that
--- works.
---
--- Silent in three cases, each on purpose. A value already written with a leading
--- @\/@ was read from the bundle root already, so there is no alternative reading
--- to offer. A concept at the bundle root resolves both readings to the same path,
--- so the hint would suggest exactly what was just rejected. And a root-anchored
--- reading that also names nothing is no more use to the author than the original.
-bundleRelativeAlternative :: (FilePath -> Bool) -> ConceptId -> Text -> FilePath -> Maybe FilePath
-bundleRelativeAlternative exists sourceConcept rawValue target
-  | "/" `Text.isPrefixOf` Text.strip rawValue = Nothing
-  | otherwise = case resolvePathReference exists sourceConcept ("/" <> Text.strip rawValue) of
-      ResolvedInBundle alternative | alternative /= target -> Just alternative
-      _ -> Nothing
-
--- | The path-valued frontmatter fields okf resolves without being asked, paired
--- with the field name a diagnostic names so the author knows which line to fix.
---
--- Specification §6.2 names five path-valued fields. Two of them are absent here
--- for different reasons, and both are decisions rather than gaps.
---
--- @sources[].resource@ is excluded because §5.1 sanctions a value that is not a
--- path: an entry's resource names "either a concrete artifact a consumer can
--- follow ... or a population or scope descriptor it cannot", and
--- 'Okf.Document.sourceResource' says in as many words never to treat it as one.
--- @examples\/ddd-ordering@ carries such a descriptor today, and a check
--- reporting every unresolvable bundle path would report that correct bundle as
--- broken. A team whose corpus does use followable paths there opts in by writing
--- a profile: @path@ on a @NestedFieldRule@ reaches @sources.resource@ already.
---
--- @computation@, @executor.resource@, and @attester.resource@ are here, and
--- unlike @sources[].resource@ nothing in §10 sanctions a non-path value for
--- them: §10.2 defines @computation@ as "a path (§6.2) to a file holding the
--- computation" and both @resource@ members as naming code or run instructions "a
--- runner ... follows", which a scope descriptor is not. Their whole purpose is
--- to be followed, and §6.3 puts the files they name inside the bundle under
--- @references\/@, so a value naming nothing is exactly the authoring mistake
--- this check exists to catch. A target that is not Markdown — §6.3's own
--- @references\/attesters\/revenue.py@ — resolves like any other, because the
--- 'BundleInventory' records every file rather than only the concepts.
---
--- The nested field names are written with a dot, as @executor.resource@, so the
--- diagnostic names the line an author must fix rather than the mapping holding
--- it.
-pathValuedFields :: Concept -> [(Text, Text)]
-pathValuedFields concept =
-  [("resource", value) | Just value <- [conceptResource concept]]
-    <> [("computation", value) | Just value <- [conceptComputation concept]]
-    <> [("executor.resource", value) | Just executor <- [conceptExecutor concept], Just value <- [executorResource executor]]
-    <> [("attester.resource", value) | Just attester <- [conceptAttester concept], Just value <- [attesterResource attester]]
+    exists = flip bundleInventoryContainsPath inventory
 
 -- | Strict-mode check that a bundle which has declared OKF v0.2 carries no
 -- superseded v0.1 construct.

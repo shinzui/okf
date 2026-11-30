@@ -3,14 +3,28 @@ type: Architecture Decision Record
 title: Frontmatter path resolution
 description: Let a path-valued frontmatter field resolve against any regular file the bundle inventory walks, not only Markdown concepts.
 generated:
-  by: claude/sonnet-5
-  at: "2026-08-01T20:32:42Z"
+  by: codex-cli/gpt-6.2-sol
+  at: "2026-11-30T22:17:18Z"
 docId: ADR-12
 status: Accepted
 date: 2026-08-01
 ---
 
 # ADR 12: Frontmatter path resolution
+
+## OKF v0.3 update
+
+Graph construction, core validation, profile validation with a declaration and
+computation inspection share the URI resolver. It decodes path segments once
+before applying containment and case-sensitive inventory lookup. Body links
+resolve from their source file or from the bundle root with a leading slash.
+Relative path fields retry at the root only after a local miss and only for
+undeclared bundles or declarations through v0.2.
+
+The graph combines resolved body and frontmatter relationships into directed
+edges between concept files. Other valid targets remain available to
+validation and inspection. Missing targets are strict authoring diagnostics.
+Source resources can also describe a scope and remain valid as prose.
 
 ## Context
 
@@ -41,7 +55,7 @@ what counts as existing depends on what the caller can see. That plan checked
 `.md` targets only, from the profile layer, and left the general question here.
 
 
-## Decision
+## Original v0.2 decision
 
 **A path-valued field may point at any file in the bundle, not only at a
 concept.** `Okf.Bundle.walkBundleInventory` records every regular file it passes

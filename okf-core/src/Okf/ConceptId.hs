@@ -7,14 +7,18 @@ module Okf.ConceptId
     parseConceptId,
     renderConceptId,
     renderConceptLinkTarget,
+    renderBundleLinkTarget,
     renderConceptLink,
   )
 where
 
 import Data.Aeson (ToJSON (..))
+import Data.ByteString.Char8 qualified as Bytes
 import Data.Char qualified as Char
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text qualified as Text
+import Data.Text.Encoding qualified as Text
+import Network.URI (escapeURIString, isUnreserved)
 import Okf.Prelude hiding ((<.>))
 import System.FilePath ((<.>))
 import System.FilePath qualified as FilePath
@@ -64,7 +68,15 @@ conceptIdFromFilePath path =
 -- back to the same 'ConceptId' regardless of which document contains it.
 renderConceptLinkTarget :: ConceptId -> Text
 renderConceptLinkTarget conceptId =
-  "/" <> Text.replace "\\" "/" (Text.pack (conceptIdToFilePath conceptId))
+  "/" <> renderBundleLinkTarget (conceptIdToFilePath conceptId)
+
+-- | Render a relative bundle path as a URI reference. Encode the UTF-8
+-- bytes of every segment while keeping the path separators.
+renderBundleLinkTarget :: FilePath -> Text
+renderBundleLinkTarget =
+  Text.pack . escapeURIString isPathCharacter . Bytes.unpack . Text.encodeUtf8 . Text.pack
+  where
+    isPathCharacter character = character == '/' || isUnreserved character
 
 -- | A complete Markdown link to a concept: @[label](/path.md)@. Only the URL is
 -- read by OKF link extraction, so an odd label does not break edges, but the
@@ -75,19 +87,8 @@ renderConceptLink conceptId label =
 
 validateSegment :: Text -> Either ConceptIdError Text
 validateSegment segment
-  | Text.null segment = Left (InvalidConceptIdSegment segment)
-  | Text.any (== '/') segment = Left (InvalidConceptIdSegment segment)
-  | otherwise =
-      case Text.uncons segment of
-        Nothing -> Left (InvalidConceptIdSegment segment)
-        Just (firstChar, rest)
-          | isInitialChar firstChar && Text.all isTrailingChar rest -> Right segment
-          | otherwise -> Left (InvalidConceptIdSegment segment)
-
-isInitialChar :: Char -> Bool
-isInitialChar char =
-  Char.isAsciiLower char || Char.isAsciiUpper char || Char.isDigit char || char == '_'
-
-isTrailingChar :: Char -> Bool
-isTrailingChar char =
-  isInitialChar char || char == '.' || char == '-'
+  | Text.null segment || "." `Text.isPrefixOf` segment = invalid
+  | Text.any (\character -> character == '/' || character == '\\' || Char.isControl character) segment = invalid
+  | otherwise = Right segment
+  where
+    invalid = Left (InvalidConceptIdSegment segment)

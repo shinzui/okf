@@ -4,6 +4,8 @@ module Okf.Graph
     Graph (..),
     Node (..),
     buildGraph,
+    buildGraphWith,
+    danglingBodyPaths,
     extractConceptLinks,
     danglingReferences,
     duplicateConceptIds,
@@ -15,12 +17,12 @@ import Data.Aeson (ToJSON (..), object, (.=))
 import Data.List qualified as List
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
-import Data.Text qualified as Text
 import Okf.Bundle
 import Okf.ConceptId
 import Okf.Document (body)
+import Okf.Index (VersionDeclaration (..), frontmatterReferenceContext)
 import Okf.Markdown (parseMarkdown)
-import Okf.Path (PathReference (..), classifyPathReference)
+import Okf.Path (PathReference (..), PathResolution (..), ReferenceContext (..), classifyFileReference, resolveFileReference)
 import Okf.Prelude hiding ((.=))
 import System.FilePath qualified as FilePath
 
@@ -74,41 +76,64 @@ instance ToJSON Graph where
         "edges" .= edges
       ]
 
--- | Build a graph, excluding links whose targets are not known concepts.
+-- | Build a graph from in-memory concepts using the undeclared version policy.
 buildGraph :: [Concept] -> Graph
 buildGraph concepts =
+  buildGraphWith VersionUndeclared (bundleInventoryOfConcepts concepts) concepts
+
+-- | Connect body and frontmatter references that resolve to indexed concepts.
+buildGraphWith :: VersionDeclaration -> BundleInventory -> [Concept] -> Graph
+buildGraphWith declaration inventory concepts =
   Graph
-    { nodes = conceptNode <$> sortedConcepts,
-      edges = Set.toAscList knownEdges
+    { nodes = conceptNode <$> List.sortOn (renderConceptId . conceptIdOf) concepts,
+      edges = Set.toAscList edgesById
     }
   where
-    sortedConcepts = List.sortOn (renderConceptId . conceptIdOf) concepts
-    knownIds = Set.fromList (conceptIdOf <$> concepts)
-    knownEdges =
+    conceptsByPath = Map.fromList [(conceptSourcePath concept, conceptIdOf concept) | concept <- concepts]
+    exists = flip bundleInventoryContainsPath inventory
+    edgesById =
       Set.fromList
-        [ Edge {source = conceptIdOf concept, target}
+        [ Edge (conceptIdOf concept) target
         | concept <- concepts,
-          target <- extractConceptLinks concept,
-          target `Set.member` knownIds
+          let sourcePath = conceptSourcePath concept,
+          let references =
+                [(BodyReference, raw) | raw <- conceptBodyLinks concept]
+                  <> [(frontmatterReferenceContext declaration, raw) | (_, raw) <- conceptPathFields concept],
+          (context, raw) <- references,
+          ResolvedInBundle resolved <- [resolveFileReference exists context sourcePath raw],
+          Just target <- [Map.lookup resolved conceptsByPath]
         ]
 
 -- | Extract OKF concept links from a concept body.
 extractConceptLinks :: Concept -> [ConceptId]
 extractConceptLinks concept =
-  foldMap (resolveLink concept) (extractMarkdownLinks (body (conceptDocument concept)))
+  [ conceptId
+  | raw <- conceptBodyLinks concept,
+    BundlePath resolved <- [classifyFileReference (conceptSourcePath concept) raw],
+    FilePath.takeExtension resolved == ".md",
+    Right conceptId <- [conceptIdFromFilePath resolved]
+  ]
 
--- | Every @(source, target)@ pair where a document links to a @.md@ concept ID
--- that is not present in the bundle. These are the edges 'buildGraph' silently
--- drops. An empty list means every internal link resolves to a real concept.
-danglingReferences :: [Concept] -> [(ConceptId, ConceptId)]
-danglingReferences concepts =
+-- | Find unresolved Markdown links using the available bundle inventory.
+danglingBodyPaths :: BundleInventory -> [Concept] -> [(ConceptId, FilePath)]
+danglingBodyPaths inventory concepts =
   [ (conceptIdOf concept, target)
   | concept <- concepts,
-    target <- extractConceptLinks concept,
-    not (target `Set.member` knownIds)
+    raw <- conceptBodyLinks concept,
+    DanglingInBundle target <- [resolveFileReference (flip bundleInventoryContainsPath inventory) BodyReference (conceptSourcePath concept) raw]
   ]
-  where
-    knownIds = Set.fromList (conceptIdOf <$> concepts)
+
+-- | Compatibility projection for callers only interested in missing .md paths.
+danglingReferences :: [Concept] -> [(ConceptId, ConceptId)]
+danglingReferences concepts =
+  [ (source, target)
+  | (source, path) <- danglingBodyPaths (bundleInventoryOfConcepts concepts) concepts,
+    FilePath.takeExtension path == ".md",
+    Right target <- [conceptIdFromFilePath path]
+  ]
+
+conceptBodyLinks :: Concept -> [Text]
+conceptBodyLinks = extractMarkdownLinks . body . conceptDocument
 
 -- | Concept IDs that appear more than once in a concept list. Always empty for
 -- a bundle read from disk (paths are unique) but possible for an in-memory
@@ -141,31 +166,3 @@ extractMarkdownLinks markdown =
       case nodeType of
         CMarkGFM.LINK url _title -> [url]
         _ -> foldMap walk childNodes
-
--- | Resolve one Markdown link destination to the concept it names, if any.
---
--- The §6.2 grammar lives in 'Okf.Path' and is shared with the profile layer, but
--- this function deliberately differs from it in one place, and the difference is
--- the point of keeping 'isExternalUrl' here. A body link is a heuristic over
--- prose, so only the three schemes a Markdown author plausibly writes are
--- treated as external, and anything that resolves to no concept is dropped in
--- silence — OKF v0.2 §6.1 says a broken body link may be knowledge not yet
--- written. A path-valued /field/ is read the other way round: every scheme is
--- recognized, and one the profile did not permit is reported rather than
--- ignored.
-resolveLink :: Concept -> Text -> [ConceptId]
-resolveLink concept rawUrl
-  | isExternalUrl rawUrl = []
-  | otherwise =
-      case classifyPathReference (conceptIdOf concept) rawUrl of
-        BundlePath resolved
-          | FilePath.takeExtension resolved == ".md" ->
-              either (const []) pure (conceptIdFromFilePath resolved)
-        _ -> []
-
-isExternalUrl :: Text -> Bool
-isExternalUrl rawUrl =
-  let lower = Text.toLower rawUrl
-   in "http://" `Text.isPrefixOf` lower
-        || "https://" `Text.isPrefixOf` lower
-        || "mailto:" `Text.isPrefixOf` lower

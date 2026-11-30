@@ -148,7 +148,7 @@ import Okf.Document
     hasFrontmatterFence,
     renderStatus,
   )
-import Okf.Graph (buildGraph)
+import Okf.Graph (buildGraphWith)
 import Okf.Index
 import Okf.Log qualified as Log
 import Okf.Path (PathResolution (..), resolveFileReference)
@@ -190,7 +190,7 @@ import Okf.Profile
     renderDocumentId,
     renderValueSelector,
     validateProfileVersion,
-    validateProfileWith,
+    validateProfileWithDeclaration,
   )
 import Okf.Profile.Bootstrap
 import Okf.Profile.Discovery (loadProfileDescriptorWithoutNetwork)
@@ -2265,7 +2265,7 @@ runValidate ValidateOptions {bundlePath, strictMode, profilePath, pickProfile, p
       -- profile demands is context for every line below it.
       let violations =
             validateProfileVersion declaration compiled
-              <> validateProfileWith inventory coreProfile compiled concepts
+              <> validateProfileWithDeclaration declaration inventory coreProfile compiled concepts
       mapM_ (Text.IO.hPutStrLn stderr . ("profile: " <>) . renderProfileViolation compiled concepts) violations
       pure violations
 
@@ -2455,7 +2455,9 @@ runGraph :: GraphOptions -> IO ()
 runGraph GraphOptions {bundlePath} = do
   resolvedBundle <- resolveBundlePath bundlePath
   concepts <- loadBundleOrExit resolvedBundle
-  LazyByteString.putStrLn (Aeson.encode (buildGraph concepts))
+  inventory <- loadBundleInventoryOrExit resolvedBundle
+  declaration <- loadBundleVersionOrExit resolvedBundle
+  LazyByteString.putStrLn (Aeson.encode (buildGraphWith declaration inventory concepts))
 
 runShow :: ShowOptions -> IO ()
 runShow ShowOptions {bundlePath, conceptIdText, profilePath, computationOnly, conceptOrder} = do
@@ -3139,6 +3141,8 @@ renderBundleValidationError = \case
     renderConceptId conceptId <> ": " <> renderValidationErrorText error_
   DanglingReference source target ->
     renderConceptId source <> ": link to missing concept: " <> renderConceptId target
+  DanglingBodyPath source target ->
+    renderConceptId source <> ": link to missing path: " <> Text.pack target
   DanglingFrontmatterPath source fieldName target alternative ->
     renderConceptId source
       <> ": "

@@ -154,7 +154,7 @@ import Okf.Profile
     presenceClauseCondition,
     presenceClauseRequirement,
     validateProfileVersion,
-    validateProfileWith,
+    validateProfileWithDeclaration,
   )
 import Okf.Validation
   ( BundleValidationError,
@@ -1040,7 +1040,7 @@ facetPathMatches facet names rulePath = case facet of
 profileViolations :: ValidationProfile -> CompiledProfile -> SuiteBundle -> [ProfileViolation]
 profileViolations mode compiled bundle' =
   validateProfileVersion (bundle' ^. #declaration) compiled
-    <> validateProfileWith (bundle' ^. #inventory) mode compiled (bundle' ^. #concepts)
+    <> validateProfileWithDeclaration (bundle' ^. #declaration) (bundle' ^. #inventory) mode compiled (bundle' ^. #concepts)
 
 -- | The deviation lines @okf validate@ prints, as the catalog's harness reads
 -- them: each violation is printed behind @profile: @, and a line counts when it

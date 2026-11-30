@@ -53,7 +53,7 @@ The graph reports relationships found in metadata as well as Markdown. A path re
 
 
 - [x] (2026-11-30) Resolve URI references against a bounded inventory. Both suites passed and computation inspection demonstrated local precedence, the eligible legacy retry and containment.
-- [ ] Emit concept-to-concept edges and reconcile diagnostics.
+- [x] (2026-11-30) Emit directed concept relationships from body links and all path fields. Both suites passed with case-sensitive lookup, encoded links and strict-only dangling diagnostics.
 
 
 ## Surprises & Discoveries
@@ -65,6 +65,8 @@ The graph reports relationships found in metadata as well as Markdown. A path re
 
 
 ## Outcomes & Retrospective
+
+The Acme Retail graph returned nine concepts and 24 directed edges with the duplicate replacement body link removed. The old metric still linked to its replacement through `superseded_by`. Focused cases covered every path field, deduplication, generated links for a filename containing a space and literal hash, and legacy versus current declarations.
 
 
 ## Context and Orientation

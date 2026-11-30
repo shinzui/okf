@@ -97,6 +97,7 @@ module Okf.Profile
     ProfileViolation (..),
     validateProfile,
     validateProfileWith,
+    validateProfileWithDeclaration,
     validateProfileVersion,
 
     -- * Body inspection
@@ -141,6 +142,7 @@ import Okf.Actor qualified as Actor
 import Okf.Bundle
   ( BundleInventory,
     Concept,
+    bundleInventoryContainsPath,
     bundleInventoryMember,
     bundleInventoryOfConcepts,
     conceptDocument,
@@ -148,7 +150,7 @@ import Okf.Bundle
     conceptResource,
     conceptType,
   )
-import Okf.ConceptId (ConceptId, conceptIdFromFilePath, renderConceptId)
+import Okf.ConceptId (ConceptId, conceptIdToFilePath, renderConceptId)
 import Okf.Document
   ( Frontmatter,
     coreFrontmatterFields,
@@ -159,12 +161,13 @@ import Okf.Document
 import Okf.Index
   ( OkfVersion (..),
     VersionDeclaration (..),
+    frontmatterReferenceContext,
     parseOkfVersion,
     renderOkfVersion,
     supportedOkfVersion,
   )
 import Okf.Markdown (parseMarkdown)
-import Okf.Path (PathReference (..), classifyPathReference)
+import Okf.Path (PathResolution (..), ReferenceContext (..), resolveFileReference)
 
 -- 'List' and 'Object' are 'Cardinality' constructors here; the names aeson uses
 -- for the corresponding 'Value' constructors are reached as 'Aeson.Array' and
@@ -4654,7 +4657,7 @@ data ProfileViolation
 -- Callers holding a real directory should use 'validateProfileWith'.
 validateProfile :: ValidationProfile -> CompiledProfile -> [Concept] -> [ProfileViolation]
 validateProfile =
-  validateProfileWithPresence conceptsOnly bundleInventoryOfConcepts
+  validateProfileWithPresence (FrontmatterReference False) conceptsOnly bundleInventoryOfConcepts
   where
     -- Narrowed to @.md@ on purpose. A caller with concepts and no directory can
     -- decide a @.md@ target, because a 'Concept' /is/ a non-reserved @.md@
@@ -4680,11 +4683,19 @@ validateProfile =
 -- IO, which is the shape @docs\/adr\/5-compile-profile-rules-before-validation.md@
 -- requires and the one the core §6.2 check already uses.
 validateProfileWith :: BundleInventory -> ValidationProfile -> CompiledProfile -> [Concept] -> [ProfileViolation]
-validateProfileWith inventory =
-  validateProfileWithPresence everyFile (const inventory)
+validateProfileWith = validateProfileAgainstInventory (FrontmatterReference False)
+
+-- | Validate house paths using the actual bundle's version and inventory.
+validateProfileWithDeclaration :: VersionDeclaration -> BundleInventory -> ValidationProfile -> CompiledProfile -> [Concept] -> [ProfileViolation]
+validateProfileWithDeclaration declaration =
+  validateProfileAgainstInventory (frontmatterReferenceContext declaration)
+
+validateProfileAgainstInventory :: ReferenceContext -> BundleInventory -> ValidationProfile -> CompiledProfile -> [Concept] -> [ProfileViolation]
+validateProfileAgainstInventory context inventory =
+  validateProfileWithPresence context everyFile (const inventory)
   where
     everyFile fullInventory resolved
-      | bundleInventoryMember resolved fullInventory = TargetPresent
+      | bundleInventoryContainsPath resolved fullInventory = TargetPresent
       | otherwise = TargetAbsent
 
 -- | Check a bundle's specification §12 version declaration against the profile's
@@ -4732,13 +4743,14 @@ validateProfileVersion declaration compiled =
 -- is what stops the two entry points from drifting apart on everything /except/
 -- the one question that distinguishes them.
 validateProfileWithPresence ::
+  ReferenceContext ->
   (BundleInventory -> FilePath -> PathTargetPresence) ->
   ([Concept] -> BundleInventory) ->
   ValidationProfile ->
   CompiledProfile ->
   [Concept] ->
   [ProfileViolation]
-validateProfileWithPresence presenceRule inventoryOf validationProfile compiled concepts =
+validateProfileWithPresence referenceContext presenceRule inventoryOf validationProfile compiled concepts =
   concatMap checkConcept sortedConcepts <> checkDuplicateDocumentIds spec sortedConcepts
   where
     spec = compiledProfileSpec compiled
@@ -4813,7 +4825,7 @@ validateProfileWithPresence presenceRule inventoryOf validationProfile compiled 
         pathViolations fieldPath rule actual =
           case rule ^. #path of
             Nothing -> []
-            Just policy -> validatePathValue presenceOf cid fieldPath policy actual
+            Just policy -> validatePathValue referenceContext presenceOf cid fieldPath policy actual
 
         nestedViolations parentKey parentRule = \case
           Array elementValues
@@ -5009,14 +5021,14 @@ validateReferenceText validOwners sourceConcept path policy matcher rawReference
 -- | Check one path-valued frontmatter value, at any scope. A list is checked
 -- element-wise so that a diagnostic names @sources[1].resource@ rather than the
 -- whole list.
-validatePathValue :: (FilePath -> PathTargetPresence) -> ConceptId -> FieldPath -> PathReferenceRule -> Value -> [ProfileViolation]
-validatePathValue presenceOf sourceConcept path policy = \case
-  String rawPath -> validatePathText presenceOf sourceConcept path policy rawPath
+validatePathValue :: ReferenceContext -> (FilePath -> PathTargetPresence) -> ConceptId -> FieldPath -> PathReferenceRule -> Value -> [ProfileViolation]
+validatePathValue context presenceOf sourceConcept path policy = \case
+  String rawPath -> validatePathText context presenceOf sourceConcept path policy rawPath
   Array values ->
     concat
       [ case value of
           String rawPath ->
-            validatePathText presenceOf sourceConcept (appendArrayIndex path elementIndex) policy rawPath
+            validatePathText context presenceOf sourceConcept (appendArrayIndex path elementIndex) policy rawPath
           _ -> [MalformedPathReference sourceConcept (appendArrayIndex path elementIndex) value]
       | (elementIndex, value) <- zip [0 ..] (Vector.toList values)
       ]
@@ -5049,34 +5061,23 @@ data PathTargetPresence
 -- resolves §6.3's own @references\/attesters\/revenue.py@, while
 -- 'validateProfile' holds the concepts alone and answers 'TargetUnknown' for it.
 --
--- The @.md@ branch still goes through 'conceptIdFromFilePath', because that is
--- what decides self-reference and what makes 'MalformedPathReference' reachable
--- for a path no concept ID could be built from. What it no longer decides is
--- whether the target is there.
-validatePathText :: (FilePath -> PathTargetPresence) -> ConceptId -> FieldPath -> PathReferenceRule -> Text -> [ProfileViolation]
-validatePathText presenceOf sourceConcept path policy rawPath =
-  case classifyPathReference sourceConcept rawPath of
-    ExternalUrl scheme
+-- The resolved path also decides whether the reference names its own source.
+validatePathText :: ReferenceContext -> (FilePath -> PathTargetPresence) -> ConceptId -> FieldPath -> PathReferenceRule -> Text -> [ProfileViolation]
+validatePathText context presenceOf sourceConcept path policy rawPath =
+  case resolveFileReference ((/= TargetAbsent) . presenceOf) context sourcePath rawPath of
+    ResolvedExternal scheme
       | scheme `elem` policy ^. #externalUriSchemes -> []
       | otherwise ->
           [ExternalReferenceSchemeNotAllowed sourceConcept path scheme (policy ^. #externalUriSchemes)]
-    EscapesBundle -> [PathEscapesBundle sourceConcept path rawPath]
-    MalformedPath -> [MalformedPathReference sourceConcept path (String rawPath)]
-    BundlePath resolved
-      | FilePath.takeExtension resolved == ".md" ->
-          case conceptIdFromFilePath resolved of
-            Left _ -> [MalformedPathReference sourceConcept path (String rawPath)]
-            Right target
-              | target == sourceConcept,
-                not (policy ^. #allowSelf) ->
-                  [SelfDocumentReference sourceConcept path rawPath]
-              | otherwise -> danglingWhenAbsent resolved
-      | otherwise -> danglingWhenAbsent resolved
+    UnresolvableEscape -> [PathEscapesBundle sourceConcept path rawPath]
+    UnresolvableMalformed -> [MalformedPathReference sourceConcept path (String rawPath)]
+    ResolvedInBundle resolved
+      | resolved == sourcePath && not (policy ^. #allowSelf) ->
+          [SelfDocumentReference sourceConcept path rawPath]
+      | otherwise -> []
+    DanglingInBundle _ -> [DanglingPathReference sourceConcept path rawPath]
   where
-    danglingWhenAbsent resolved = case presenceOf resolved of
-      TargetAbsent -> [DanglingPathReference sourceConcept path rawPath]
-      TargetPresent -> []
-      TargetUnknown -> []
+    sourcePath = conceptIdToFilePath sourceConcept
 
 appendArrayIndex :: FieldPath -> Int -> FieldPath
 appendArrayIndex (FieldPath pathSegments) elementIndex =

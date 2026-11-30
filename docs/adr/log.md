@@ -2,6 +2,9 @@
 
 ## 2026-11-30
 
+* **Update**: ADR-12 records shared URI resolution, legacy root retry and graph relationships.
+
+
 * **Update**: ADR-10 records root header preservation and the malformed-header write guard.
 
 * **Update**: ADR-9 and ADR-13 record the v0.3 parser dialect, concept membership and filesystem policy.

@@ -112,6 +112,7 @@ main = do
         testIO "extractLinks resolves relative and absolute bundle links" testExtractLinksResolveBundleLinks,
         testIO "extractLinks ignores external markdown URLs" testExtractLinksIgnoresExternalUrls,
         testIO "buildGraph includes only edges to existing concepts" testBuildGraphIncludesKnownEdges,
+        testIO "graph and generated links resolve v0.3 references against the actual tree" testV03BundleGraph,
         testIO "writeBundleIndexes is deterministic" testWriteBundleIndexesDeterministic,
         testIO "readBundleVersion reads a declared, absent, or unparseable okf_version" testReadBundleVersion,
         testIO "readBundleVersion accepts the unquoted YAML number form" testReadBundleVersionUnquoted,
@@ -598,7 +599,7 @@ testRoundTrip = do
 
 testRejectInvalidConceptId :: Either Text ()
 testRejectInvalidConceptId =
-  assertEqual (Left (InvalidConceptIdSegment "-users")) (parseConceptId "tables/-users")
+  assertEqual (Left (InvalidConceptIdSegment "..")) (parseConceptId "tables/../users")
 
 testConceptIdToFilePath :: Either Text ()
 testConceptIdToFilePath = do
@@ -1719,6 +1720,75 @@ testResolvePathReference = do
   assertEqual UnresolvableMalformed (resolve deep "")
   assertEqual UnresolvableMalformed (resolve deep "   ")
 
+testV03BundleGraph :: IO (Either Text ())
+testV03BundleGraph =
+  withSystemTempDirectory "okf-v03-graph" $ \root -> do
+    let originPath = "nested" </> "origin.md"
+        targetPath = "other" </> "target #.md"
+        concept = "type: Example\ntitle: Example\ndescription: Example.\ngenerated: { by: human:author, at: 2026-11-30 }\n"
+        reference = "../other/target%20%23.md"
+        current = VersionDeclared (OkfVersion 0 3)
+        legacy = VersionDeclared (OkfVersion 0 2)
+        graph declaration = do
+          concepts <- walkBundle root
+          inventory <- walkBundleInventory root
+          pure (buildGraphWith declaration <$> inventory <*> concepts)
+        writeOrigin metadata value =
+          Text.IO.writeFile (root </> originPath) ("---\n" <> concept <> metadata <> "\n---\n" <> value)
+    createDirectoryIfMissing True (root </> "nested")
+    createDirectoryIfMissing True (root </> "other")
+    Text.IO.writeFile (root </> targetPath) ("---\n" <> concept <> "---\n")
+    Text.IO.writeFile (root </> "other" </> "README.md") "# Read me\n"
+    Text.IO.writeFile (root </> "other" </> "asset.png") "asset"
+    relationships <- for
+      [ "resource: " <> reference,
+        "sources: { resource: " <> reference <> " }",
+        "computation: " <> reference,
+        "executor: { resource: " <> reference <> " }",
+        "attester: { resource: " <> reference <> " }",
+        "superseded_by: " <> reference
+      ]
+      $ \metadata -> writeOrigin metadata "" >> graph current
+    writeOrigin
+      ("resource: " <> reference <> "\nsources: { resource: Some scope without a file }")
+      ( Text.unlines
+          [ "[Other](" <> reference <> "#section) [Again][other]",
+            "[Prose](../other/README.md) [Asset](../other/asset.png) [Directory](../other/)",
+            "![Image](" <> reference <> ") [[Other]]",
+            "[other]: /other/target%20%23.md",
+            "[Missing](missing.md) [External](mailto:person@example.org)"
+          ]
+      )
+    combined <- graph current
+    combinedConcepts <- walkBundle root
+    combinedInventory <- walkBundleInventory root
+    writeOrigin "" ("[Other][reference]\n\n[reference]: /other/target%20%23.md\n")
+    referenceStyle <- graph current
+    versions <- do
+      writeOrigin "resource: other/target%20%23.md" ""
+      traverse graph [VersionUndeclared, legacy, current, VersionUnparseable "broken"]
+    writeOrigin ("resource: " <> reference) ""
+    indexes <- renderBundleIndexes root
+    pure $ do
+      source <- firstShow (conceptIdFromFilePath originPath)
+      target <- firstShow (conceptIdFromFilePath targetPath)
+      let edge = Edge source target
+      for_ (combined : referenceStyle : relationships) $ \result -> firstShow result >>= assertEqual [edge] . edges
+      missing <- firstShow (parseConceptId "nested/missing")
+      loadedConcepts <- firstShow combinedConcepts
+      inventory <- firstShow combinedInventory
+      assertEqual [DanglingReference source missing] (validateBundle StrictAuthoring current inventory loadedConcepts)
+      assertEqual [] (validateBundle PermissiveConformance current inventory loadedConcepts)
+      firstShow (sequenceA versions) >>= assertEqual [[edge], [edge], [], []] . map edges
+      generated <- firstShow indexes >>= maybe (Left "missing generated nested index") Right . lookup ("other" </> "index.md")
+      assertBool "index emits encoded URI" ("(target%20%23.md)" `Text.isInfixOf` generated)
+      assertEqual
+        (ResolvedInBundle targetPath)
+        (resolveFileReference (== targetPath) BodyReference ("other" </> "index.md") "target%20%23.md")
+      assertEqual
+        (ResolvedInBundle targetPath)
+        (resolveFileReference (== targetPath) BodyReference originPath (renderConceptLinkTarget target))
+
 testV03ReferenceResolution :: Either Text ()
 testV03ReferenceResolution = do
   let source = "nested/origin.md"
@@ -1829,6 +1899,7 @@ testValidateBundleDanglingReference = do
   bId <- parseTestConceptId "b"
   conceptA <- testConcept "a" ("See " <> renderConceptLink bId "b" <> ".\n")
   assertEqual [DanglingReference aId bId] (validateInMemoryBundle StrictAuthoring VersionUndeclared [conceptA])
+  assertEqual [] (validateInMemoryBundle PermissiveConformance VersionUndeclared [conceptA])
 
 testValidateBundleAcceptsResolved :: Either Text ()
 testValidateBundleAcceptsResolved = do
@@ -1896,7 +1967,10 @@ testDanglingFrontmatterPathAlternative :: Either Text ()
 testDanglingFrontmatterPathAlternative = do
   computationId <- parseTestConceptId "computations/revenue"
   rootId <- parseTestConceptId "revenue"
-  skill <- testConcept "references/skills/run-on-bq" "Run instructions.\n"
+  skill <-
+    testConceptWithFrontmatter
+      "references/skills/run-on-bq"
+      "type: Skill\ntitle: Instructions\ndescription: Run instructions.\ngenerated: { by: human:author, at: 2026-11-30 }\n"
   let withResource rawId value =
         testConceptWithFrontmatter
           rawId
@@ -1906,7 +1980,7 @@ testDanglingFrontmatterPathAlternative = do
               <> value
               <> "\n"
           )
-      strict concepts = validateInMemoryBundle StrictAuthoring VersionUndeclared concepts
+      strict concepts = validateInMemoryBundle StrictAuthoring (VersionDeclared (OkfVersion 0 3)) concepts
   -- The specification's own spelling, from a concept in a subdirectory.
   bareReference <- withResource "computations/revenue" "references/skills/run-on-bq.md"
   assertEqual
@@ -2718,7 +2792,7 @@ testFixtureDanglingLink = do
   concepts <- readBundle root
   inventory <- readBundleInventory root
   pure
-    ( case validateBundle PermissiveConformance VersionUndeclared inventory concepts of
+    ( case validateBundle StrictAuthoring VersionUndeclared inventory concepts of
         errs
           | any isDangling errs -> Right ()
           | otherwise -> Left ("expected a DanglingReference, got: " <> Text.pack (show errs))
@@ -2753,6 +2827,9 @@ testFixtureDanglingFrontmatterPath = do
               (Just "references/attesters/revenue.py"),
             DanglingFrontmatterPath danglingId "resource" "references/deleted.txt" Nothing
           ]
+          (validateBundle StrictAuthoring (VersionDeclared (OkfVersion 0 3)) inventory concepts)
+        assertEqual
+          [DanglingFrontmatterPath danglingId "resource" "references/deleted.txt" Nothing]
           (validateBundle StrictAuthoring (VersionDeclared (OkfVersion 0 2)) inventory concepts)
         assertEqual
           []

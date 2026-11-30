@@ -31,6 +31,7 @@ import Data.Text.IO qualified as Text.IO
 import Data.Text.Lazy qualified as Text.Lazy
 import Okf.Bundle
 import Okf.BundlePath (BundleEntry (..), listBundleDirectory, requireBundlePath)
+import Okf.ConceptId (renderBundleLinkTarget)
 import Okf.Document (Frontmatter, OKFDocument (..), frontmatterLookup, hasFrontmatterFence, optionalFieldValue, parseDocument, renderDocumentHeader, setField)
 import Okf.Markdown (hasSectionHeading)
 import Okf.Path (ReferenceContext (..))
@@ -267,20 +268,20 @@ addEmptySection required listing
 
 directoryBullet :: FilePath -> Text
 directoryBullet directory =
-  "- [" <> Text.pack directory <> "/](" <> Text.pack directory <> "/index.md)"
+  "- [" <> Text.pack directory <> "/](" <> renderBundleLinkTarget (directory </> "index.md") <> ")"
 
 -- | A file has no frontmatter, so there is no title to prefer and no description
 -- to append: the link text is the name.
 fileBullet :: FilePath -> Text
 fileBullet file =
-  "- [" <> Text.pack file <> "](" <> Text.pack file <> ")"
+  "- [" <> Text.pack file <> "](" <> renderBundleLinkTarget file <> ")"
 
 conceptBullet :: Concept -> Text
 conceptBullet concept =
   "- ["
     <> fromMaybe (Text.pack (FilePath.dropExtension (FilePath.takeFileName (conceptSourcePath concept)))) (conceptTitle concept)
     <> "]("
-    <> Text.pack (FilePath.takeFileName (conceptSourcePath concept))
+    <> renderBundleLinkTarget (FilePath.takeFileName (conceptSourcePath concept))
     <> ")"
     <> maybe "" (" - " <>) (conceptDescription concept)
 

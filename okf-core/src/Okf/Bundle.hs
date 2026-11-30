@@ -24,6 +24,7 @@ module Okf.Bundle
     conceptGenerated,
     conceptIdOf,
     conceptParameters,
+    conceptPathFields,
     conceptResource,
     conceptRuntime,
     conceptSourcePath,
@@ -321,6 +322,19 @@ conceptSources Concept {sources} = sources
 -- honours a per-entry override.
 conceptUsageWindow :: Concept -> Maybe UsageWindow
 conceptUsageWindow Concept {usageWindow} = usageWindow
+
+-- | The format-defined fields that can contribute a path or URI relationship.
+-- Some source resources are scope descriptions and will resolve to no file.
+conceptPathFields :: Concept -> [(Text, Text)]
+conceptPathFields concept =
+  present "resource" (conceptResource concept)
+    <> [("sources[].resource", sourceResource source) | source <- conceptSources concept]
+    <> present "computation" (conceptComputation concept)
+    <> present "executor.resource" (executorResource =<< conceptExecutor concept)
+    <> present "attester.resource" (attesterResource =<< conceptAttester concept)
+    <> present "superseded_by" (conceptSupersededBy concept)
+  where
+    present name = maybe [] (\target -> [(name, target)])
 
 -- | The @runtime@ that says how an attested computation is run, and so what its
 -- @parameters@ mean (specification §10.2).
