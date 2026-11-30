@@ -2,6 +2,9 @@
 
 ## 2026-11-30
 
+* **Update**: ADR-8 records current verification, timestamp comparisons and lifecycle selection.
+
+
 * **Update**: ADR-12 records shared URI resolution, legacy root retry and graph relationships.
 
 

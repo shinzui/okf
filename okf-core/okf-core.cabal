@@ -66,6 +66,7 @@ library
     Okf.Exception
     Okf.Graph
     Okf.Index
+    Okf.Lifecycle
     Okf.Log
     Okf.Markdown
     Okf.Path
@@ -77,6 +78,7 @@ library
     Okf.Profile.Registry
     Okf.Profile.Sweep
     Okf.Query
+    Okf.Timestamp
     Okf.Trust
     Okf.Validation
 

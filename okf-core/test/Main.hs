@@ -14,7 +14,7 @@ import Data.Maybe (catMaybes, listToMaybe, mapMaybe, maybeToList)
 import Data.Set qualified as Set
 import Data.Text qualified as Text
 import Data.Text.IO qualified as Text.IO
-import Data.Time (fromGregorian)
+import Data.Time (addUTCTime, fromGregorian)
 import Dhall.Parser qualified as Dhall
 import Okf.Actor
 import Okf.Bundle
@@ -43,6 +43,7 @@ import Okf.Profile.Documentation
 import Okf.Profile.Registry
 import Okf.Profile.Sweep qualified as Sweep
 import Okf.Query
+import Okf.Timestamp (parseTimestamp)
 import Okf.Trust
 import Okf.Validation
 import System.Directory
@@ -158,6 +159,8 @@ main = do
         test "readStatus defaults to stable and preserves an unknown value" testReadStatus,
         test "readStaleAfter reads the date verbatim" testReadStaleAfter,
         test "trustTier derives the three specification section 5.3 tiers" testTrustTier,
+        test "verification and freshness use equivalent UTC instants" testV03Trust,
+        test "log advisories use the UTC day across offset spellings" testV03LogDay,
         test "latestVerification returns the newest at" testLatestVerification,
         test "staleness compares inclusively against a supplied day" testStaleness,
         test "readSources reads entries and skips one without resource" testReadSources,
@@ -381,7 +384,9 @@ testParseActorShapes = do
   assertEqual (UnclassifiedActor "something") (parseActor "something")
   -- Section 7 writes the prefixes in lower case and section 5.3 makes the
   -- `human:` test load-bearing, so matching is case-sensitive.
-  assertEqual (UnclassifiedActor "Human:ahormati") (parseActor "Human:ahormati")
+  assertEqual (SchemeActor "Human" "ahormati") (parseActor "Human:ahormati")
+  assertEqual (TeamActor "finance/ops") (parseActor "team:finance/ops")
+  assertEqual (SchemeActor "custom" "unit/id") (parseActor "custom:unit/id")
   assertBool "human actor is human" (isHumanActor (parseActor "human:ahormati"))
   assertBool "producer actor is not human" (not (isHumanActor (parseActor "reference_agent/gemini-2.5-pro")))
 
@@ -2177,8 +2182,7 @@ testTrustTier = do
   -- "`verified` by non-`human:` actors only => machine-confirmed."
   assertEqual MachineConfirmed (trustTier [verifiedBy "process:finance-nightly"])
   assertEqual MachineConfirmed (trustTier [verifiedBy "reference_agent/gemini-2.5-pro"])
-  -- An actor matching none of the three section 7 shapes is still not a human.
-  assertEqual MachineConfirmed (trustTier [verifiedBy "something"])
+  assertEqual Unverified (trustTier [verifiedBy "something"])
   -- "`verified` by a `human:<id>` actor => human-reviewed", including mixed.
   assertEqual HumanReviewed (trustTier [verifiedBy "human:ahormati"])
   assertEqual
@@ -2186,6 +2190,61 @@ testTrustTier = do
     (trustTier [verifiedBy "process:finance-nightly", verifiedBy "human:ahormati"])
   -- The Ord instance runs lowest to highest, as section 5.3 presents them.
   assertBool "tiers ordered lowest to highest" (Unverified < MachineConfirmed && MachineConfirmed < HumanReviewed)
+
+testV03Trust :: Either Text ()
+testV03Trust = do
+  let changed = "2026-11-30T12:00:00Z"
+      history = Verification (HumanActor "prior") (Just "2026-11-30T12:30:00+01:00")
+      team = Verification (TeamActor "finance/checks") (Just "2026-11-30T13:00:00+01:00")
+      nowHuman = Verification (HumanActor "reviewer") (Just changed)
+      invalid = Verification (HumanActor "invalid") (Just "2026-11-30T12:30:00")
+      gen = Generated (SchemeActor "supplier" "service/opaque") (Just changed)
+      checks = [invalid, history, team]
+      compared = summarizeVerification (Just gen) checks
+  assertEqual [team] (currentVerifications compared)
+  assertEqual [history] (earlierVerifications compared)
+  assertEqual MachineConfirmed (trustTier (currentVerifications compared))
+  assertEqual HumanReviewed (trustTier (currentVerifications (summarizeVerification (Just gen) (nowHuman : checks))))
+  assertEqual (VerificationSummary [] [] True) (summarizeVerification (Just gen {generatedAt = Nothing}) checks)
+  assertEqual
+    (Just "2026-11-30T13:00:00+01:00")
+    (latestVerification [history, team, Verification (HumanActor "old") (Just "2026-11-30T16:00:00+05:00")])
+  assertEqual (parseTimestamp changed) (parseTimestamp "2026-11-30T07:00:00-05:00")
+  assertEqual (parseTimestamp "2026-11-30T00:00:00Z") (parseTimestamp "2026-11-30")
+  for_ ["2026-11-31", "2026-11-30T12:00:00", "2026-11-30T12:00:00+24:00", "2026-11-30T12:00:00+0100"] $ \bad ->
+    assertEqual Nothing (parseTimestamp bad)
+  let deadline = "2026-11-30T13:00:00.001+01:00"
+  instant <- maybe (Left "timestamp failed to parse") Right (parseTimestamp deadline)
+  assertEqual Fresh (stalenessAt (addUTCTime (-0.0001) instant) (Just deadline))
+  assertEqual (StaleAt instant) (stalenessAt instant (Just deadline))
+  assertEqual (StaleAt instant) (stalenessAt (addUTCTime 0.0001 instant) (Just deadline))
+  for_ ["", "generated: null\n", "generated: ''\n", "generated: []\n", "generated: { at: 2026-11-30T15:00:00Z }\n"] $ \generation -> do
+    let source =
+          "---\ntype: Note\ntimestamp: 2026-11-30T20:00:00Z\n"
+            <> generation
+            <> "verified: {by: 'human:reviewer', at: 2026-11-30}\n---\n"
+    doc <- firstShow (parseDocument source)
+    let fm = doc ^. #frontmatter
+    assertEqual HumanReviewed (trustTier (currentVerifications (summarizeVerification (readGenerated fm) (readVerified fm))))
+    assertEqual source (serializeDocument doc)
+  doc <- firstShow (parseDocument "---\ntype: Note\nstatus: 42\nstale_after: [soon]\ngenerated: {by: 'team:writers/dev', at: !!timestamp 2026-11-30}\nverified: {by: 'custom:opaque/id', at: 2026-11-30T12:00:00Z}\nsources: {resource: 'https://example.com', author: 'team:source/ops', last_modified: 2026-11-30, usage_window: {from: 2026-11-29T01:00:00+01:00, to: 2026-11-30}}\nusage_window: {from: 2026-11-29, to: 2026-11-30T12:00:00}\n---\n")
+  let fm = doc ^. #frontmatter
+  assertEqual (UnknownStatus "42") (readStatus fm)
+  assertEqual (StaleAfterUnparseable "[\"soon\"]") (stalenessAt instant (readStaleAfter fm))
+  assertEqual (Just (TeamActor "writers/dev")) (generatedBy <$> readGenerated fm)
+  assertEqual [SchemeActor "custom" "opaque/id"] (map verificationBy (readVerified fm))
+  assertEqual [Just (TeamActor "source/ops")] (map sourceAuthor (readSources fm))
+  assertEqual [MalformedTimestamp "stale_after" (toJSON (["soon"] :: [Text])), MalformedTimestamp "usage_window.to" (String "2026-11-30T12:00:00")] (optionalFamilyProblems doc)
+  for_ ["null", "''", "[]"] $ \emptyValue -> do
+    cleared <- firstShow (parseDocument ("---\ntype: Note\nstatus: " <> emptyValue <> "\nstale_after: " <> emptyValue <> "\n---\n"))
+    assertEqual Stable (readStatus (cleared ^. #frontmatter))
+    assertEqual Nothing (readStaleAfter (cleared ^. #frontmatter))
+
+testV03LogDay :: Either Text ()
+testV03LogDay = do
+  beforeMidnight <- testConceptWithFrontmatter "offset" "type: Note\ngenerated: { by: human:author, at: 2026-12-01T00:30:00+01:00 }\n"
+  utcSpelling <- testConceptWithFrontmatter "utc" "type: Note\ngenerated: { by: human:author, at: 2026-11-30T23:30:00Z }\n"
+  assertEqual ["2026-11-30", "2026-11-30"] (map staleConceptDate (logStaleness [beforeMidnight, utcSpelling] []))
 
 testLatestVerification :: Either Text ()
 testLatestVerification = do
@@ -2330,9 +2389,7 @@ testReadSources = do
     (first_ : _) -> do
       assertEqual "https://developers.google.com/analytics/bigquery/export-schema" (sourceResource first_)
       assertEqual (Just "GA4 BigQuery Export schema") (sourceTitle first_)
-      -- `author` uses the section 7 actor convention; `team:ga4-docs` matches
-      -- none of the three shapes, so it stays unclassified rather than failing.
-      assertEqual (Just (UnclassifiedActor "team:ga4-docs")) (sourceAuthor first_)
+      assertEqual (Just (TeamActor "ga4-docs")) (sourceAuthor first_)
       assertEqual (Just 5000) (sourceUsageCount first_)
       assertEqual (Just "2026-05-30") (sourceLastModified first_)
     [] -> Left "expected sources"

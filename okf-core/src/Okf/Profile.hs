@@ -5147,8 +5147,12 @@ textMatchesFormat fieldFormat value =
     -- is 'Actor.UnclassifiedActor' and is reported.
     Actor ->
       case Actor.parseActor value of
-        Actor.UnclassifiedActor _ -> False
-        _ -> True
+        Actor.HumanActor _ -> True
+        Actor.ProcessActor _ -> True
+        Actor.ProducerActor _ _ -> True
+        _ ->
+          let (producer, slashVersion) = Text.breakOn "/" value
+           in not (Text.null producer) && Text.length slashVersion > 1
     HumanActor -> Actor.isHumanActor (Actor.parseActor value)
     -- A numeric or boolean format never matches text. A @usage_count: "5000"@
     -- is a quoted string in YAML and is reported rather than coerced, which is

@@ -195,6 +195,18 @@ CHECKING THE QUESTION AGAINST A PROFILE
   The profile is used for nothing else here. okf concepts never reports a bundle
   deviation; that is okf validate --profile's job.
 
+CURRENT KNOWLEDGE
+
+  okf concepts BUNDLE --current
+
+  Filters select the initial concepts. The current view displays stable
+  results once each and follows superseded_by on matching deprecated concepts.
+  It reports missing or cyclic replacement references. Ordinary --where
+  queries can still select the status values used by a house profile.
+
+  When moving a concept, leave a short deprecated concept at the old path and
+  set superseded_by to the new concept. The old identifier stays inspectable.
+
 JSON OUTPUT
 
   okf concepts BUNDLE --json | jq '.[] | select(.status == "draft")'

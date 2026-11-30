@@ -21,6 +21,7 @@ import Data.Aeson.Key qualified as AesonKey
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.List qualified as List
 import Data.Text qualified as Text
+import Data.Time.Clock (utctDay)
 import Okf.Bundle
   ( BundleInventory,
     Concept,
@@ -47,6 +48,7 @@ import Okf.Log (Log (logDays), LogDay (logDate), LogValidationError, validateLog
 import Okf.Markdown (extractFootnoteLabels, footnoteLabelsUsed)
 import Okf.Path (PathResolution (..), resolveFileReference, rootRelativeAlternative)
 import Okf.Prelude
+import Okf.Timestamp (parseTimestamp)
 import System.FilePath qualified as FilePath
 
 -- | Validation modes supported by the initial OKF core library.
@@ -62,6 +64,7 @@ data ValidationError
   | MissingRecommendedField Text
   | FieldMustBeListOfText Text
   | FamilyEntryMissing Text Int [Text]
+  | MalformedTimestamp Text Value
   | -- | Neither the OKF v0.2 @generated@ family (§5.2) nor the legacy v0.1
     -- @timestamp@ it supersedes (§13.1) records when the content last changed.
     MissingGeneratedField
@@ -457,6 +460,36 @@ optionalFamilyProblems document@OKFDocument {frontmatter} =
     <> requiredMembers "verified" ["by", "at"] document
     <> requiredMembers "parameters" ["name", "type"] document
     <> requiredMembers "sources" ["resource"] document
+    <> timestampProblems frontmatter
+
+timestampProblems :: Frontmatter -> [ValidationError]
+timestampProblems fm =
+  check "stale_after" (optionalFieldValue "stale_after" fm)
+    <> checkMember "generated" "at" (optionalFieldValue "generated" fm)
+    <> checkWindow "usage_window" (optionalFieldValue "usage_window" fm)
+    <> checkItems "verified" (\path -> checkMember path "at")
+    <> checkItems
+      "sources"
+      ( \path entry ->
+          checkMember path "last_modified" entry
+            <> checkWindow (path <> ".usage_window") (member "usage_window" entry)
+      )
+  where
+    check name = \case
+      Just raw@(String value)
+        | isNothing (parseTimestamp value) -> [MalformedTimestamp name raw]
+      Just (String _) -> []
+      Just raw -> [MalformedTimestamp name raw]
+      Nothing -> []
+    checkItems key validate =
+      concat
+        [ validate (key <> "[" <> Text.pack (show entryIndex) <> "]") (Just entry)
+        | (entryIndex, entry) <- zip [0 :: Int ..] (listFieldValues key fm)
+        ]
+    checkMember path key entry = check (path <> "." <> key) (member key entry)
+    checkWindow path window = checkMember path "from" window <> checkMember path "to" window
+    member key (Just (Object members)) = optionalFieldValue key (Frontmatter members)
+    member _ _ = Nothing
 
 requiredMembers :: Text -> [Text] -> OKFDocument -> [ValidationError]
 requiredMembers family required OKFDocument {frontmatter} =
@@ -570,24 +603,18 @@ optionalListOfText key OKFDocument {frontmatter} =
     isString (String _) = True
     isString _ = False
 
--- | The @YYYY-MM-DD@ date a concept's content last changed, read from the OKF
--- v0.2 @generated.at@ (specification §5.2) in preference to the legacy v0.1
--- @timestamp@ it supersedes (§13.1). When both are present @generated.at@ wins.
---
--- An ISO 8601 datetime carries the date in its first ten characters, so
--- anything shorter is not a usable date and yields 'Nothing'.
+-- | UTC calendar day used for the log advisory. A legacy timestamp may
+-- still date a log entry independently of current verification.
 conceptGeneratedDate :: Concept -> Maybe Text
 conceptGeneratedDate concept =
-  datePrefix (generatedAt =<< readGenerated conceptFrontmatter)
-    <|> datePrefix (legacyTimestamp conceptFrontmatter)
+  Text.pack . show . utctDay
+    <$> ( (readGenerated fm >>= generatedAt >>= parseTimestamp)
+            <|> (legacyTimestamp >>= parseTimestamp)
+        )
   where
-    conceptFrontmatter = frontmatter (conceptDocument concept)
-    legacyTimestamp frontmatterValue =
-      case frontmatterLookup "timestamp" frontmatterValue of
-        Just (String timestamp) -> Just timestamp
-        _ -> Nothing
-    datePrefix = \case
-      Just value | Text.length value >= 10 -> Just (Text.take 10 value)
+    fm = frontmatter (conceptDocument concept)
+    legacyTimestamp = case frontmatterLookup "timestamp" fm of
+      Just (String value) -> Just value
       _ -> Nothing
 
 staleIfNeeded :: Concept -> Text -> Maybe LogFile -> Maybe LogStaleness

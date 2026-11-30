@@ -1,120 +1,116 @@
--- | Trust and freshness derivations for OKF v0.2 concepts.
---
--- Everything here is __derived on read and never stored__. Specification §5.3
--- says "Consumers /derive/ a trust tier", and §5.1 says credibility "is
--- /inferred/ from the signals, the same way trust tiers are (§5.3), not
--- stored". Accordingly this module exports plain functions over frontmatter
--- values rather than fields on 'Okf.Bundle.Concept': a stored derivation can go
--- stale relative to the frontmatter it summarises, which the projection
--- contract on @Okf.Bundle.conceptAt@ already forbids. See
--- @docs\/adr\/8-derived-not-stored-trust-and-credibility.md@.
---
--- This module also never reads the clock. 'staleness' takes the current day as
--- an argument so it stays pure and testable against a fixed date, and so that
--- two calls in one run cannot disagree about what "today" is. The command-line
--- tool reads the clock once and passes the day down.
+-- | Trust and freshness derived from frontmatter and caller-supplied time.
 module Okf.Trust
   ( TrustTier (..),
     trustTier,
     renderTrustTier,
+    VerificationSummary (..),
+    summarizeVerification,
     latestVerification,
     Staleness (..),
     staleness,
+    stalenessAt,
     renderStaleness,
   )
 where
 
+import Data.List qualified as List
+import Data.Ord (comparing)
 import Data.Text qualified as Text
-import Data.Time (Day, defaultTimeLocale, parseTimeM)
-import Okf.Actor (isHumanActor)
-import Okf.Document (Verification (..))
+import Data.Time (Day, UTCTime (..), defaultTimeLocale, formatTime)
+import Okf.Actor (isHumanActor, isValidActor)
+import Okf.Document (Generated (..), Verification (..))
 import Okf.Prelude
+import Okf.Timestamp (parseTimestamp)
 
--- | A concept's trust tier, lowest to highest, per specification §5.3.
---
--- Tiers are advisory signals, not access control: §5.3 states that "A concept
--- with no trust frontmatter is still consumable; consumers MUST NOT reject it".
--- The 'Ord' instance orders them lowest to highest so callers can compare.
 data TrustTier
-  = -- | No usable @verified@ entry.
-    Unverified
-  | -- | Verified by non-@human:@ actors only.
-    MachineConfirmed
-  | -- | Verified by at least one @human:\<id\>@ actor.
-    HumanReviewed
+  = Unverified
+  | MachineConfirmed
+  | HumanReviewed
   deriving stock (Generic, Eq, Ord, Show)
 
--- | Derive a trust tier from a concept's @verified@ entries, per §5.3.
---
--- The @human:@ test comes from 'Okf.Actor.isHumanActor' rather than being
--- re-derived here: §5.3 makes that single test the sole discriminator between
--- the two verified tiers, and two copies of it would eventually disagree.
+-- | Classify a list of current events. Use 'summarizeVerification' to find
+-- which events cover a particular generation before deriving its tier.
 trustTier :: [Verification] -> TrustTier
-trustTier verifications
-  | null verifications = Unverified
-  | any (isHumanActor . verificationBy) verifications = HumanReviewed
-  | otherwise = MachineConfirmed
+trustTier verifications = case usableEvents verifications of
+  [] -> Unverified
+  events
+    | any (isHumanActor . verificationBy . snd) events -> HumanReviewed
+    | otherwise -> MachineConfirmed
 
--- | Render a tier in the specification's own words, so CLI output and
--- documentation match §5.3 for a reader with the specification open.
 renderTrustTier :: TrustTier -> Text
 renderTrustTier = \case
   Unverified -> "unverified"
   MachineConfirmed -> "machine-confirmed"
   HumanReviewed -> "human-reviewed"
 
--- | The most recent verification time, implementing §5.2's "'How recently' is
--- the latest @at@". Entries without an @at@ are skipped.
---
--- Compares the raw strings. ISO 8601 datetimes in a fixed-width UTC form sort
--- lexicographically in chronological order, the same shortcut
--- @Okf.Validation@ already takes for log dates. This breaks if a producer
--- writes a non-UTC offset such as @2026-06-25T09:00:00+01:00@, which sorts by
--- its local wall-clock reading rather than its instant. Profiles can require
--- the UTC form with the existing @Rfc3339Utc@ field format.
-latestVerification :: [Verification] -> Maybe Text
-latestVerification verifications =
-  case [occurredAt | Verification {verificationAt = Just occurredAt} <- verifications] of
-    [] -> Nothing
-    times -> Just (maximum times)
-
--- | Whether a concept has passed its @stale_after@ date (specification §5.5).
-data Staleness
-  = -- | @stale_after@ is present and today is before it.
-    Fresh
-  | -- | Today is on or after @stale_after@, which is carried here.
-    Stale !Day
-  | -- | @stale_after@ is present but is not a @YYYY-MM-DD@ date. The original
-    -- text is preserved so a caller can report it.
-    StaleAfterUnparseable !Text
-  | -- | No @stale_after@ key, so freshness is unknown rather than assured.
-    NoStaleAfter
+data VerificationSummary = VerificationSummary
+  { currentVerifications :: ![Verification],
+    earlierVerifications :: ![Verification],
+    comparisonTimeUnknown :: !Bool
+  }
   deriving stock (Generic, Eq, Show)
 
--- | Decide staleness against a caller-supplied day.
---
--- Implements §5.5 literally: "A concept is stale when @today >= stale_after@".
--- The comparison is inclusive, so a concept whose @stale_after@ is exactly
--- today is stale.
---
--- A value that does not parse yields 'StaleAfterUnparseable' rather than being
--- treated as fresh. Silently ignoring a malformed freshness deadline is the
--- worst available behaviour: it reports a concept as trustworthy on the
--- strength of a field nobody could read.
+-- | Compare real instants. A missing or ignored generation has no lower bound.
+-- A recognized generator with an unknown change time cannot establish that an
+-- event covers the current text.
+summarizeVerification :: Maybe Generated -> [Verification] -> VerificationSummary
+summarizeVerification generation verifications =
+  case generation of
+    Just Generated {generatedBy, generatedAt} | isValidActor generatedBy ->
+      case generatedAt >>= parseTimestamp of
+        Nothing -> VerificationSummary [] [] (not (null events))
+        Just changed ->
+          let (current, earlier) = List.partition ((>= changed) . fst) events
+           in VerificationSummary (map snd current) (map snd earlier) False
+    _ -> VerificationSummary (map snd events) [] False
+  where
+    events = usableEvents verifications
+
+usableEvents :: [Verification] -> [(UTCTime, Verification)]
+usableEvents events =
+  [ (instant, verification)
+  | verification@Verification {verificationBy, verificationAt} <- events,
+    isValidActor verificationBy,
+    Just instant <- [verificationAt >>= parseTimestamp]
+  ]
+
+-- | Return the original timestamp of the newest usable event.
+latestVerification :: [Verification] -> Maybe Text
+latestVerification verifications =
+  case usableEvents verifications of
+    [] -> Nothing
+    events -> verificationAt (snd (List.maximumBy (comparing fst) events))
+
+data Staleness
+  = Fresh
+  | Stale !Day
+  | StaleAt !UTCTime
+  | StaleAfterUnparseable !Text
+  | NoStaleAfter
+  deriving stock (Generic, Eq, Show)
+
+-- | Compatibility entry point using midnight UTC for the supplied day.
 staleness :: Day -> Maybe Text -> Staleness
-staleness today = \case
+staleness today = stalenessAt (UTCTime today 0)
+
+-- | A deadline is inclusive. Text that cannot represent an instant remains
+-- visible so it cannot be mistaken for a fresh status.
+stalenessAt :: UTCTime -> Maybe Text -> Staleness
+stalenessAt now = \case
   Nothing -> NoStaleAfter
+  Just "" -> NoStaleAfter
   Just raw ->
-    case parseTimeM True defaultTimeLocale "%Y-%m-%d" (Text.unpack raw) of
+    case parseTimestamp raw of
       Nothing -> StaleAfterUnparseable raw
       Just deadline
-        | today >= deadline -> Stale deadline
-        | otherwise -> Fresh
+        | now < deadline -> Fresh
+        | Text.length raw == 10 -> Stale (utctDay deadline)
+        | otherwise -> StaleAt deadline
 
--- | Render staleness as a short phrase for command-line output.
 renderStaleness :: Staleness -> Text
 renderStaleness = \case
   Fresh -> "ok"
-  NoStaleAfter -> "ok"
+  NoStaleAfter -> "no review deadline"
   Stale deadline -> "stale since " <> Text.pack (show deadline)
+  StaleAt deadline -> "stale since " <> Text.pack (formatTime defaultTimeLocale "%Y-%m-%dT%H:%M:%S%QZ" deadline)
   StaleAfterUnparseable raw -> "unparseable stale_after " <> raw

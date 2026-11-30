@@ -76,12 +76,14 @@ where
 import Data.Aeson qualified as Aeson
 import Data.Aeson.Key qualified as AesonKey
 import Data.Aeson.KeyMap qualified as KeyMap
+import Data.ByteString.Lazy qualified as Bytes.Lazy
 import Data.Foldable (toList)
 import Data.List qualified as List
 import Data.Maybe (mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text qualified as Text
+import Data.Text.Encoding qualified as Text
 import Data.Vector qualified as Vector
 import Okf.Actor (Actor, parseActor, renderActor)
 import Okf.Markdown (computationBlocks)
@@ -252,21 +254,16 @@ data Status
     UnknownStatus !Text
   deriving stock (Generic, Eq, Ord, Show)
 
--- | Read the OKF v0.2 @status@ field (specification §5.4).
---
--- An absent key, or a value that is not text, yields 'Stable': §5.4 states
--- "Absent @status@ ⇒ @stable@". Matching is case-sensitive, consistent with the
--- actor convention of §7 — the specification writes all three values in lower
--- case, and a case-insensitive match would quietly accept a value it should
--- surface as unknown.
+-- | The absent status defaults to stable. A nonempty unknown value remains
+-- visible for lifecycle inspection and is excluded by the current view.
 readStatus :: Frontmatter -> Status
-readStatus frontmatterValue =
-  case frontmatterLookup "status" frontmatterValue of
+readStatus fm =
+  case optionalFieldValue "status" fm of
+    Nothing -> Stable
     Just (String "draft") -> Draft
     Just (String "stable") -> Stable
     Just (String "deprecated") -> Deprecated
-    Just (String other) -> UnknownStatus other
-    _ -> Stable
+    Just raw -> UnknownStatus (valueText raw)
 
 -- | Render a status back to the text a producer wrote. Inverse of 'readStatus'
 -- on every value except an absent key, which reads as 'Stable'.
@@ -277,17 +274,13 @@ renderStatus = \case
   Deprecated -> "deprecated"
   UnknownStatus other -> other
 
--- | Read the OKF v0.2 @stale_after@ field (specification §5.5) verbatim.
---
--- Deliberately unparsed. §5.5 specifies an absolute @YYYY-MM-DD@ date, but
--- parsing here would either lose a malformed value on serialization or force
--- this total reader to fail. Interpreting the date is 'Okf.Trust.staleness''s
--- job, where a comparison is actually needed.
+-- | Preserve nonempty malformed values for a visible freshness diagnostic.
 readStaleAfter :: Frontmatter -> Maybe Text
-readStaleAfter frontmatterValue =
-  case frontmatterLookup "stale_after" frontmatterValue of
-    Just (String value) -> Just value
-    _ -> Nothing
+readStaleAfter = fmap valueText . optionalFieldValue "stale_after"
+
+valueText :: Value -> Text
+valueText (String value) = value
+valueText value = Text.decodeUtf8 (Bytes.Lazy.toStrict (Aeson.encode value))
 
 -- | Read the raw v0.3 replacement path for graph and lifecycle consumers.
 readSupersededBy :: Frontmatter -> Maybe Text

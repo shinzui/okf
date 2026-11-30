@@ -3,14 +3,28 @@ type: Architecture Decision Record
 title: Derived-not-stored trust and credibility
 description: Compute trust tiers, latest verification, and staleness on read from frontmatter, never store them as a field, cache, or generated output.
 generated:
-  by: claude/sonnet-5
-  at: "2026-08-01T03:26:25Z"
+  by: codex-cli/gpt-6.2-sol
+  at: "2026-11-30T22:23:14Z"
 docId: ADR-8
 status: Accepted
 date: 2026-07-31
 ---
 
 # ADR 8: Derived-not-stored trust and credibility
+
+## OKF v0.3 update
+
+Current verification uses parsed instants. Only events at or after the last
+meaningful change qualify when a generation record has a usable time. A
+recognized generator with an unknown change time yields unverified and an
+advisory when a verification would otherwise qualify. With no usable generation
+record, valid events qualify. Earlier events remain in the document.
+
+The trust and show commands use a caller-supplied clock for inclusive
+freshness deadlines. The log check derives a UTC calendar day independently
+and can still use the legacy timestamp. Current-knowledge selection can
+follow bounded replacement paths from deprecated concepts. Ordinary queries
+continue to use the original status field and identifiers.
 
 ## Context
 

@@ -22,6 +22,11 @@ provenance:
       at: 2026-11-30T21:33:31Z
       mode: "update"
       note: "Separated empty or ignored generation from an unknown comparison time and clarified the resolver dependency."
+    - model: "gpt-6.2-sol"
+      harness: "codex-cli"
+      at: 2026-11-30T22:24:13Z
+      mode: "implement"
+      note: "Implemented instant-based trust and freshness with opt-in replacement traversal."
   reviews:
     - model: "gpt-6.2-astra"
       harness: "codex-cli"
@@ -47,8 +52,8 @@ A reviewer sees whether anyone verified the current text, when it needs checking
 ## Progress
 
 
-- [ ] Compare timestamps as instants and report current verification.
-- [ ] Expose lifecycle state and follow explicit replacement links in a current-knowledge view.
+- [x] (2026-11-30) Compare offset and date-only timestamps as instants. Both suites passed with fixed verification and freshness boundaries, actor round trips and UTC log dating.
+- [x] (2026-11-30) Add the opt-in current view with stable results, legacy path policy, cycle diagnostics and continued raw house-status queries.
 
 
 ## Surprises & Discoveries
@@ -56,8 +61,12 @@ A reviewer sees whether anyone verified the current text, when it needs checking
 
 ## Decision Log
 
+2026-11-30. Unknown change time for a recognized generator suppresses current verification and produces an advisory when usable checks are recorded. The raw historical checks and the legacy log-date fallback remain available.
+
 
 ## Outcomes & Retrospective
+
+The Acme gross-margin deadline parsed as an instant in both trust and show. Its current view followed the deprecated metric to the stable replacement. Focused CLI cases kept a historical human review visible while reporting unverified, and detected a replacement cycle without losing the ordinary concept view.
 
 
 ## Context and Orientation

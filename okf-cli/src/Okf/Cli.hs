@@ -150,6 +150,7 @@ import Okf.Document
   )
 import Okf.Graph (buildGraphWith)
 import Okf.Index
+import Okf.Lifecycle (ReplacementIssue (..), currentKnowledge)
 import Okf.Log qualified as Log
 import Okf.Path (PathResolution (..), resolveFileReference)
 
@@ -243,10 +244,12 @@ import Okf.Query
   )
 import Okf.Trust
   ( Staleness (..),
+    VerificationSummary (..),
     latestVerification,
     renderStaleness,
     renderTrustTier,
-    staleness,
+    stalenessAt,
+    summarizeVerification,
     trustTier,
   )
 import Okf.Validation
@@ -373,7 +376,8 @@ data ConceptsOptions = ConceptsOptions
     showFields :: ![Text],
     sortKeys :: ![SortKey],
     profilePath :: !(Maybe FilePath),
-    json :: !Bool
+    json :: !Bool,
+    current :: !Bool
   }
   deriving stock (Show, Eq)
 
@@ -990,6 +994,7 @@ conceptsOptionsParser =
           )
       )
     <*> jsonSwitch
+    <*> switch (long "current" <> help "Select stable knowledge and follow deprecated replacement paths")
   where
     fieldSelectorReader =
       eitherReader (first (Text.unpack . renderFilterParseError) . parseFieldSelector . Text.pack)
@@ -2481,46 +2486,38 @@ runShow ShowOptions {bundlePath, conceptIdText, profilePath, computationOnly, co
         ConceptSelectionUnavailable -> dieNoConceptPicker
         ConceptSelectionError message -> dieConceptFzf message
 
--- | Report the OKF v0.2 trust tier (§5.3), lifecycle status (§5.4), and
--- staleness (§5.5) for every concept in a bundle, one aligned line each.
---
--- Reads the clock exactly once and passes the day to 'staleness' for every
--- concept, so a run that straddles midnight cannot report two concepts against
--- different notions of "today". @okf-core@ never reads the clock itself; see
--- @docs\/adr\/8-derived-not-stored-trust-and-credibility.md@.
---
--- Output is sorted by concept ID, which 'walkBundle' already guarantees, so the
--- report is stable and diffable in pipelines and CI.
+-- | Report current verification, lifecycle status and freshness using one
+-- clock reading for every concept in the report.
 runTrust :: TrustOptions -> IO ()
 runTrust TrustOptions {bundlePath} = do
   resolvedBundle <- resolveBundlePath bundlePath
   concepts <- loadBundleOrExit resolvedBundle
-  today <- utctDay <$> getCurrentTime
-  let rows = trustRow today <$> concepts
+  now <- getCurrentTime
+  let summaries = [(concept, conceptVerification concept) | concept <- concepts]
+      rows = map (trustRow now) summaries
       widthOf column = maximum (0 : map (Text.length . column) rows)
       (idWidth, tierWidth, statusWidth) =
         (widthOf (\(a, _, _, _) -> a), widthOf (\(_, b, _, _) -> b), widthOf (\(_, _, c, _) -> c))
-  mapM_
-    ( \(conceptId, tier, status, stale) ->
-        Text.IO.putStrLn
-          ( Text.intercalate
-              "  "
-              [ pad idWidth conceptId,
-                pad tierWidth tier,
-                pad statusWidth status,
-                stale
-              ]
-          )
-    )
-    rows
+  for_ summaries (uncurry warnUnknownComparison)
+  for_ rows $ \(conceptId, tier, status, stale) ->
+    Text.IO.putStrLn $
+      Text.intercalate "  " [pad idWidth conceptId, pad tierWidth tier, pad statusWidth status, stale]
   where
     pad width cell = cell <> Text.replicate (width - Text.length cell) " "
-    trustRow today concept =
+    trustRow now (concept, summary) =
       ( renderConceptId (conceptIdOf concept),
-        renderTrustTier (trustTier (conceptVerified concept)),
+        renderTrustTier (trustTier (currentVerifications summary)),
         renderStatus (conceptStatus concept),
-        renderStaleness (staleness today (conceptStaleAfter concept))
+        renderStaleness (stalenessAt now (conceptStaleAfter concept))
       )
+
+conceptVerification :: Concept -> VerificationSummary
+conceptVerification concept = summarizeVerification (conceptGenerated concept) (conceptVerified concept)
+
+warnUnknownComparison :: Concept -> VerificationSummary -> IO ()
+warnUnknownComparison concept summary =
+  when (comparisonTimeUnknown summary) $
+    Text.IO.hPutStrLn stderr (renderConceptId (conceptIdOf concept) <> ": cannot compare verification with missing or malformed generated.at")
 
 -- | List the OKF v0.2 @sources@ provenance recorded by each concept
 -- (specification §5.1), with the credibility signals that frame it.
@@ -2711,15 +2708,26 @@ runConcepts
       showFields,
       sortKeys,
       profilePath,
-      json
+      json,
+      current
     } = do
     resolvedBundle <- resolveBundlePath bundlePath
     traverse_ checkFiltersWithProfile profilePath
     concepts <- loadBundleOrExit resolvedBundle
-    let selected = sortConcepts sortKeys (filterConceptsWhere optionFilters fieldFilters concepts)
+    let matches = filterConceptsWhere optionFilters fieldFilters concepts
+    selected <-
+      if current
+        then do
+          inventory <- loadBundleInventoryOrExit resolvedBundle
+          declaration <- loadBundleVersionOrExit resolvedBundle
+          let (stable, issues) = currentKnowledge declaration inventory concepts matches
+          mapM_ (Text.IO.hPutStrLn stderr . renderReplacementIssue) issues
+          pure stable
+        else pure matches
+    let ordered = sortConcepts sortKeys selected
     if json
-      then LazyByteString.putStrLn (Aeson.encode (conceptReportJson selected))
-      else mapM_ Text.IO.putStrLn (conceptReport showFields selected)
+      then LazyByteString.putStrLn (Aeson.encode (conceptReportJson ordered))
+      else mapM_ Text.IO.putStrLn (conceptReport showFields ordered)
     where
       -- @--type@ is sugar for a filter on the @type@ key rather than a separate
       -- mechanism, so there is one matching path to reason about and to test,
@@ -2748,6 +2756,13 @@ runConcepts
             -- Every error, not only the first, so one run fixes one command line.
             mapM_ (Text.IO.hPutStrLn stderr) diagnostics
             exitWith (ExitFailure 1)
+
+renderReplacementIssue :: ReplacementIssue -> Text
+renderReplacementIssue = \case
+  ReplacementCycle source repeatedConcept ->
+    renderConceptId source <> ": replacement cycle at " <> renderConceptId repeatedConcept
+  MissingReplacement source raw ->
+    renderConceptId source <> ": no in-bundle replacement at " <> raw
 
 -- | Every profile diagnostic for an @okf concepts@ command line, in a stable
 -- order: the legacy filters first — @--type@, legacy @--where@ equalities,
@@ -3703,6 +3718,7 @@ renderValidationErrorText = \case
   FieldMustBeListOfText fieldName -> "field must be text or a list of text values: " <> fieldName
   FamilyEntryMissing family entryIndex keys ->
     family <> " entry " <> Text.pack (show entryIndex) <> " is missing " <> Text.intercalate ", " keys
+  MalformedTimestamp fieldName raw -> fieldName <> " is not an RFC 3339 date or instant: " <> renderJsonValue raw
   MissingGeneratedField -> "missing generated field (or legacy timestamp)"
   GeneratedMustHaveActor -> "generated must carry a by actor"
   SourceMissingResource entryIndex -> "sources entry is missing resource: index " <> Text.pack (show entryIndex)
@@ -3789,14 +3805,17 @@ renderConcept concept = do
   traverse_ (Text.IO.putStrLn . ("executor: " <>) . renderExecutor) (conceptExecutor concept)
   traverse_ (Text.IO.putStrLn . ("attester: " <>)) (attesterResource =<< conceptAttester concept)
   traverse_ (Text.IO.putStrLn . ("generated: " <>) . renderGenerated) (conceptGenerated concept)
-  Text.IO.putStrLn ("trust: " <> renderTrustTier (trustTier (conceptVerified concept)))
-  traverse_ (Text.IO.putStrLn . ("verified: " <>)) (latestVerification (conceptVerified concept))
+  let summary = conceptVerification concept
+  warnUnknownComparison concept summary
+  Text.IO.putStrLn ("trust: " <> renderTrustTier (trustTier (currentVerifications summary)))
+  traverse_ (Text.IO.putStrLn . ("verified: " <>)) (latestVerification (currentVerifications summary))
+  traverse_ (Text.IO.putStrLn . ("verified before the last change: " <>)) (latestVerification (earlierVerifications summary))
+  when (comparisonTimeUnknown summary) $
+    traverse_ (Text.IO.putStrLn . ("verification on record: " <>)) (latestVerification (conceptVerified concept))
   Text.IO.putStrLn ("status: " <> renderStatus (conceptStatus concept))
-  -- Staleness is a comparison against today, so this is the one line that needs
-  -- the clock. okf-core never reads it; the CLI does, here and in `okf trust`.
-  today <- utctDay <$> getCurrentTime
+  now <- getCurrentTime
   let staleAfterRaw = conceptStaleAfter concept
-  case staleness today staleAfterRaw of
+  case stalenessAt now staleAfterRaw of
     NoStaleAfter -> pure ()
     stale -> Text.IO.putStrLn ("stale_after: " <> renderStaleAfterDetail staleAfterRaw stale)
   case length (conceptSources concept) of
@@ -3909,6 +3928,7 @@ renderStaleAfterDetail rawValue = \case
   NoStaleAfter -> ""
   Fresh -> raw <> " (ok)"
   Stale _ -> raw <> " (stale)"
+  StaleAt _ -> raw <> " (stale)"
   StaleAfterUnparseable _ -> raw <> " (unparseable)"
   where
     raw = fromMaybe "" rawValue

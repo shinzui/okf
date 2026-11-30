@@ -90,6 +90,7 @@ runTests = do
   profilePickerExitCodes <- testProfilePickerExitCodes
   effectiveProfileSources <- testEffectiveProfileSources
   mixedBundle <- testMixedBundleValidation
+  trustAndLifecycle <- testTrustAndLifecycle
   logAddWrites <- testLogAddWritesFile
   logAddPreserves <- testLogAddPreservesHistory
   logAddPreview <- testLogAddPreview
@@ -140,6 +141,7 @@ runTests = do
   nonAsciiDiagnostics <- testNonAsciiValuesSurviveDiagnostics
   let results =
         [ mixedBundle,
+          trustAndLifecycle,
           nestedClosureCli,
           profileSweepCli,
           productDiscoveryCli,
@@ -201,7 +203,7 @@ runTests = do
             (Computations (ComputationsOptions Nothing)),
           parseCommandMatches
             ["concepts"]
-            (Concepts (ConceptsOptions Nothing [] [] [] [] [] [] Nothing False)),
+            (Concepts (ConceptsOptions Nothing [] [] [] [] [] [] Nothing False False)),
           parseIdMatches
             ["id", "next", "ADR", "--profile", "p.dhall"]
             (IdOptions Nothing "p.dhall" (IdNext "ADR")),
@@ -581,7 +583,8 @@ runTests = do
                 showFields = [],
                 sortKeys = [],
                 profilePath = Nothing,
-                json = False
+                json = False,
+                current = False
               },
           parseConceptsMatches
             ["concepts", "b", "--json"]
@@ -594,7 +597,8 @@ runTests = do
                 showFields = [],
                 sortKeys = [],
                 profilePath = Nothing,
-                json = True
+                json = True,
+                current = False
               },
           parseConceptsMatches
             ["concepts", "b", "--type", "Policy", "--where", "status=accepted", "--show", "requestId"]
@@ -607,7 +611,8 @@ runTests = do
                 showFields = ["requestId"],
                 sortKeys = [],
                 profilePath = Nothing,
-                json = False
+                json = False,
+                current = False
               },
           parseConceptsMatches
             ["concepts", "b", "--has", "completedAt", "--missing", "reviews.outcome"]
@@ -620,7 +625,8 @@ runTests = do
                 showFields = [],
                 sortKeys = [],
                 profilePath = Nothing,
-                json = False
+                json = False,
+                current = False
               },
           -- A filter is rejected before the bundle is walked: no '=' at all, and
           -- a key nesting deeper than one level.
@@ -661,7 +667,8 @@ runTests = do
                 showFields = [],
                 sortKeys = [],
                 profilePath = Nothing,
-                json = False
+                json = False,
+                current = False
               },
           -- Malformed extended input is rejected rather than read as equality.
           parseFails ["concepts", "b", "--where", "status in []"],
@@ -688,7 +695,8 @@ runTests = do
                     SortKey (TopLevelField "title") Ascending
                   ],
                 profilePath = Nothing,
-                json = False
+                json = False,
+                current = False
               },
           parseSucceeds ["concepts", "b", "--sort", "reviews.outcome:desc"],
           parseFails ["concepts", "b", "--sort", "status:up"],
@@ -2592,6 +2600,41 @@ testProfileDocumentDeclaresOkfVersion =
         putStrLn ("regenerating without --okf-version changed the declaration to " <> show preserved)
       regenerated <- Text.IO.readFile (destination </> "index.md")
       pure (declared == expected && preserved == declared && header `Text.isPrefixOf` regenerated)
+
+testTrustAndLifecycle :: IO Bool
+testTrustAndLifecycle = withSystemTempDirectory "okf-trust-v03" $ \root -> do
+  let run args = captureStdout (captureHandle stderr (try @ExitCode (withArgs args runCli)))
+      doc name metadata =
+        Text.IO.writeFile (root </> name <> ".md") ("---\ntype: Metric\n" <> metadata <> "---\n# Metric\n")
+  doc "prior" "generated: { by: human:change, at: 2026-11-30T12:00:00Z }\nverified: { by: human:review, at: 2026-11-30T12:30:00+01:00 }\nstale_after: [soon]\n"
+  doc "unknown" "generated: { by: human:change }\nverified: { by: human:review, at: 2026-11-30 }\n"
+  doc "old" "status: deprecated\nsuperseded_by: /next.md\n"
+  doc "next" "status: stable\nsuperseded_by: /wrong.md\n"
+  doc "retired" "status: deprecated\n"
+  doc "first-cycle" "status: deprecated\nsuperseded_by: second-cycle.md\n"
+  doc "second-cycle" "status: deprecated\nsuperseded_by: first-cycle.md\n"
+  doc "external" "status: deprecated\nsuperseded_by: 'file:///private/missing.md'\n"
+  doc "house" "status: Accepted\n"
+  ((trust, trustWarnings), trustOutput) <- run ["trust", root]
+  ((shown, _), showOutput) <- run ["show", root, "prior"]
+  ((unknown, unknownWarnings), unknownOutput) <- run ["show", root, "unknown"]
+  ((latest, warnings), latestOutput) <- run ["concepts", root, "--current", "--where", "status=deprecated"]
+  ((raw, _), rawOutput) <- run ["concepts", root, "--where", "status=Accepted"]
+  ((currentHouse, _), houseOutput) <- run ["concepts", root, "--current", "--where", "status=Accepted"]
+  ((retired, _), retiredOutput) <- run ["show", root, "retired"]
+  let passed =
+        all (== Right ()) [trust, shown, unknown, latest, raw, currentHouse, retired]
+          && any (\line -> all (`Text.isInfixOf` line) ["prior", "unverified", "unparseable stale_after"]) (Text.lines trustOutput)
+          && all (`Text.isInfixOf` showOutput) ["trust: unverified", "verified before the last change", "stale_after: [\"soon\"] (unparseable)"]
+          && "trust: unverified" `Text.isInfixOf` unknownOutput
+          && all ("missing or malformed generated.at" `Text.isInfixOf`) [trustWarnings, unknownWarnings]
+          && map (take 1 . Text.words) (Text.lines latestOutput) == [["next"]]
+          && all (`Text.isInfixOf` warnings) ["replacement cycle", "no in-bundle replacement"]
+          && "house" `Text.isInfixOf` rawOutput
+          && Text.null houseOutput
+          && "status: deprecated" `Text.isInfixOf` retiredOutput
+  unless passed $ print (trustOutput, trustWarnings, showOutput, unknownWarnings, latestOutput, warnings, rawOutput, houseOutput)
+  pure passed
 
 testMixedBundleValidation :: IO Bool
 testMixedBundleValidation = withSystemTempDirectory "okf-cli-v03" $ \root -> do

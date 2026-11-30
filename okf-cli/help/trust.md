@@ -1,60 +1,34 @@
 TRUST, STALENESS, AND PROVENANCE
 
-Two commands report what a bundle says about how far its content can be
-trusted. Neither stores anything: every value is derived from frontmatter on
-each run, and nothing is read that the bundle does not say.
-
 REPORTING TRUST TIERS
 
   okf trust BUNDLE
 
-  One aligned row per concept, ordered by concept ID:
+  The report shows each concept's ID, current trust tier, lifecycle status and
+  freshness.
 
-    aggregates/invoice            human-reviewed     stable  ok
-    aggregates/order              machine-confirmed  stable  ok
-    commands/issue-invoice        unverified         stable  ok
-    mappings/ordering-to-billing  machine-confirmed  stable  stale since 2026-07-01
-    policies/reserve-stock        unverified         draft   ok
+  unverified         No current verification covers this content.
+  machine-confirmed  Current verification comes from non-human actors.
+  human-reviewed     A current verification comes from a human: actor.
 
-  The four columns are the concept ID, the derived trust tier, the status
-  field, and staleness. The ID column is padded to the longest ID in the
-  bundle, so the width shifts when a bundle gains a deeper concept.
-
-TIERS
-
-  unverified         The concept declares no verified entry.
-  machine-confirmed  Verified, but every verified[].by is a non-human actor.
-  human-reviewed     Some verified[].by uses the human: prefix.
-
-  The prefix is the only thing separating the last two. The tier comes from
-  verified, never from generated: who wrote a concept need not be who confirmed
-  it.
+  A verification covers content when its at is at or after generated.at. With
+  no generation record, every usable event can qualify. If a known generator
+  lacks a usable change time, okf reports the uncertainty and assigns
+  unverified. Earlier events remain visible through okf show.
 
 STATUS AND STALENESS
 
-  status shows stable for a concept that declares none, because an absent
-  status means stable. The other values are draft, deprecated, and superseded.
+  An empty or absent status means stable. The standard values are stable,
+  draft and deprecated. Other values are displayed as written. Use
+  okf concepts BUNDLE --current for a stable view with replacement links.
 
-  This is the one column okf derives rather than restates, so it is the one
-  place this report and `okf concepts` disagree on purpose. `okf concepts
-  --where status=stable` selects only the concepts whose frontmatter actually
-  says stable; the ones that say nothing appear here as stable and there not at
-  all. Ask this command for the derived reading and that one for what is
-  written down.
+  A deadline is stale at the specified instant or later. A date alone means
+  midnight UTC. The report shows "no review deadline" when stale_after is
+  absent or empty, and names malformed values when it cannot parse them.
+  Staleness signals that content needs another check.
 
-  The staleness column reads "ok" both for a concept with no stale_after and
-  for one whose deadline has not arrived -- okf does not claim a concept is
-  fresh, only that nothing says otherwise. A passed deadline prints
-  "stale since DATE", and a stale_after that is not a YYYY-MM-DD date prints
-  "unparseable stale_after VALUE" rather than being silently treated as fresh.
-
-  Staleness is computed against today, so this command's output changes with
-  the date even when the bundle does not. It is advisory: okf never refuses a
-  stale concept.
-
-  Staleness here is not the log staleness okf validate and okf log
-  --check-stale report. That one compares a concept's generated date against
-  the nearest log.md; this one reads the concept's own stale_after deadline.
+  Log staleness compares the UTC calendar day of the content change with the
+  nearest log.md. The trust report uses the concept's stale_after deadline.
 
 LISTING RECORDED PROVENANCE
 
@@ -86,8 +60,9 @@ LISTING RECORDED PROVENANCE
   with no id prints "(no id)" in the label column, because an id is optional and
   matters only when the body cites the entry with a footnote.
 
-  A source's resource is deliberately never path-checked: it names either a
-  followable artifact or a scope descriptor such as "all queries in project X".
+  A source resource can name a followable artifact or a scope descriptor such
+  as "all queries in project X". A resolvable reference can contribute a graph
+  relationship.
 
 SEE ALSO
 
