@@ -7,22 +7,31 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.14.0.0] - 2026-12-02
+
 ### Added
 
-- Recognize OKF format 0.3 and ship a worked bundle and reference profile.
-- `concepts --current` follows deprecated concept replacements.
-- `trust` and `show` distinguish current verification and retained history.
-- `computations` reports structural eligibility. `show --computation` selects
-  a declared file ahead of an inline source.
+- Recognize OKF format 0.3, with a worked bundle and reference profile in the
+  repository.
+- `concepts --current` selects stable concepts and follows deprecated concepts'
+  replacement paths.
 
 ### Changed
 
-- Index writes retain complete root frontmatter. Graphs also include links
-  from the format's path fields.
-- Plain validation skips untyped Markdown and tolerates dangling links.
-  Strict mode checks links. An enforced house profile can diagnose a missing
+- **Breaking (library).** `ConceptsOptions` adds a `current` field.
+- Require `okf-core ^>=0.14.0.0` for OKF 0.3 support.
+- `trust` and `show` distinguish current verification from historical
+  reviews. Freshness checks accept timestamps as well as dates.
+- `computations` reports structural eligibility. `show --computation` selects
+  a declared source file ahead of an inline fence.
+- Graphs include links from the format's path fields.
+- Plain validation reports and skips untyped Markdown and tolerates dangling
+  links. Strict mode checks links. An enforced profile can diagnose a missing
   type on an untyped record carrying its document ID.
 
+### Fixed
+
+- Index writes preserve complete root frontmatter.
 
 ## [0.13.0.0] - 2026-11-08
 

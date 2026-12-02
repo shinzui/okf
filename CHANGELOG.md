@@ -7,6 +7,41 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.14.0.0] - 2026-12-02
+
+### Added
+
+- Support Open Knowledge Format 0.3 bundles with untyped Markdown, nested
+  extensions, and root metadata. The repository includes a worked bundle,
+  reference profile, and migration guide.
+- Use `okf concepts --current` to select stable concepts and follow deprecated
+  concepts' replacement paths.
+- Profile descriptors can check OKF 0.3 timestamps and actors with
+  `OkfTimestamp` and `OkfActor`. Existing descriptors retain their formats.
+
+### Changed
+
+- **Breaking (libraries).** `ConceptsOptions` adds a `current` field, and
+  `SuiteBundle` carries untyped records. `Actor`, `Staleness`, `FieldFormat`,
+  and diagnostic types have additional constructors. `Frontmatter` now carries
+  source information internally and exposes a pattern for construction and
+  matching.
+- `trust` and `show` distinguish current verification from reviews that
+  predate generation. Freshness checks accept timestamps as well as dates.
+- Graphs include resolved metadata relationships. Relative paths in OKF 0.3
+  frontmatter resolve from the containing file. A leading slash addresses the
+  bundle root.
+- Plain validation reports and skips untyped Markdown and tolerates dangling
+  links. Strict mode checks links. Enforced profiles can report a missing type
+  when an untyped record carries a profile document ID.
+- `computations` reports structural eligibility. `show --computation` inspects
+  the declared source file or an inline fence, giving the file precedence.
+- Bundle traversal excludes hidden entries and descendant symlinks.
+
+### Fixed
+
+- Preserve root YAML metadata when regenerating indexes or rewriting bundles.
+
 ## [0.13.0.0] - 2026-11-08
 
 ### Added
