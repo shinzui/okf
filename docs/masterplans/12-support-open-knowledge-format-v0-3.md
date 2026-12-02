@@ -31,6 +31,11 @@ provenance:
       at: 2026-11-30T21:44:29Z
       mode: "implement"
       note: "Coordinated implementation and acceptance of the v0.3 milestones."
+    - model: "gpt-6.2-sol"
+      harness: "codex-cli"
+      at: 2026-12-02T20:20:31Z
+      mode: "update"
+      note: "Restored the standard registry columns so Mina can count the eight completed plans."
   reviews:
     - model: "gpt-6.2-astra"
       harness: "codex-cli"
@@ -80,16 +85,16 @@ Use these cases to check the scope of implementation. Child plans own the detail
 
 ## Exec-Plan Registry
 
-| # | Title | Path | Hard dependencies | Status |
-|---|---|---|---|---|
-| 76 | Read and edit mixed OKF v0.3 bundles safely | [docs/plans/76-read-and-edit-mixed-okf-v0-3-bundles-safely.md](../plans/76-read-and-edit-mixed-okf-v0-3-bundles-safely.md) | None | Complete |
-| 77 | Preserve OKF root index metadata during regeneration | [docs/plans/77-preserve-okf-root-index-metadata-during-regeneration.md](../plans/77-preserve-okf-root-index-metadata-during-regeneration.md) | 76 | Complete |
-| 78 | Resolve OKF references and build the v0.3 bundle graph | [docs/plans/78-resolve-okf-references-and-build-the-v0-3-bundle-graph.md](../plans/78-resolve-okf-references-and-build-the-v0-3-bundle-graph.md) | 76 | Complete |
-| 79 | Derive current verification, freshness and lifecycle for OKF v0.3 | [docs/plans/79-derive-current-verification-freshness-and-lifecycle-for-okf-v0-3.md](../plans/79-derive-current-verification-freshness-and-lifecycle-for-okf-v0-3.md) | 76 to start, 78 milestone 1 for milestone 2 | Complete |
-| 80 | Locate and inspect OKF v0.3 computation contracts | [docs/plans/80-locate-and-inspect-okf-v0-3-computation-contracts.md](../plans/80-locate-and-inspect-okf-v0-3-computation-contracts.md) | 78 milestone 1 | Complete |
-| 81 | Enable and demonstrate OKF v0.3 across the toolchain | [docs/plans/81-enable-and-demonstrate-okf-v0-3-across-the-toolchain.md](../plans/81-enable-and-demonstrate-okf-v0-3-across-the-toolchain.md) | 77, 78, 79, 80 | Complete |
-| 82 | Support OKF v0.3 in the authoritative profile catalog | [docs/plans/82-support-okf-v0-3-in-the-authoritative-profile-catalog.md](../plans/82-support-okf-v0-3-in-the-authoritative-profile-catalog.md) | 81 | Complete |
-| 83 | Migrate existing bundles to OKF v0.3 with Seihou blueprints | [docs/plans/83-migrate-existing-bundles-to-okf-v0-3-with-seihou-blueprints.md](../plans/83-migrate-existing-bundles-to-okf-v0-3-with-seihou-blueprints.md) | 82 | Complete |
+| # | Title | Path | Hard Deps | Soft Deps | Status |
+|---|---|---|---|---|---|
+| 76 | Read and edit mixed OKF v0.3 bundles safely | [docs/plans/76-read-and-edit-mixed-okf-v0-3-bundles-safely.md](../plans/76-read-and-edit-mixed-okf-v0-3-bundles-safely.md) | None | None | Complete |
+| 77 | Preserve OKF root index metadata during regeneration | [docs/plans/77-preserve-okf-root-index-metadata-during-regeneration.md](../plans/77-preserve-okf-root-index-metadata-during-regeneration.md) | 76 | None | Complete |
+| 78 | Resolve OKF references and build the v0.3 bundle graph | [docs/plans/78-resolve-okf-references-and-build-the-v0-3-bundle-graph.md](../plans/78-resolve-okf-references-and-build-the-v0-3-bundle-graph.md) | 76 | None | Complete |
+| 79 | Derive current verification, freshness and lifecycle for OKF v0.3 | [docs/plans/79-derive-current-verification-freshness-and-lifecycle-for-okf-v0-3.md](../plans/79-derive-current-verification-freshness-and-lifecycle-for-okf-v0-3.md) | 76 to start, 78 milestone 1 for milestone 2 | None | Complete |
+| 80 | Locate and inspect OKF v0.3 computation contracts | [docs/plans/80-locate-and-inspect-okf-v0-3-computation-contracts.md](../plans/80-locate-and-inspect-okf-v0-3-computation-contracts.md) | 78 milestone 1 | None | Complete |
+| 81 | Enable and demonstrate OKF v0.3 across the toolchain | [docs/plans/81-enable-and-demonstrate-okf-v0-3-across-the-toolchain.md](../plans/81-enable-and-demonstrate-okf-v0-3-across-the-toolchain.md) | 77, 78, 79, 80 | None | Complete |
+| 82 | Support OKF v0.3 in the authoritative profile catalog | [docs/plans/82-support-okf-v0-3-in-the-authoritative-profile-catalog.md](../plans/82-support-okf-v0-3-in-the-authoritative-profile-catalog.md) | 81 | None | Complete |
+| 83 | Migrate existing bundles to OKF v0.3 with Seihou blueprints | [docs/plans/83-migrate-existing-bundles-to-okf-v0-3-with-seihou-blueprints.md](../plans/83-migrate-existing-bundles-to-okf-v0-3-with-seihou-blueprints.md) | 82 | None | Complete |
 
 ## Dependency Graph
 
@@ -109,9 +114,13 @@ As implementation changes the decisions, revise the local ADRs about legacy fall
 
 ## Progress
 
+Implementation and integration are complete. All eight ExecPlans passed their acceptance checks on 2026-11-30.
+
 Validated against upstream snapshot `527e81a` and the catalog fixtures on 2026-11-30. Plan 76 passed both Cabal suites and the nine-concept Acme Retail validation with an added README. Plan 77 preserved the Acme Retail root header byte-for-byte and passed repeat-write and empty v0.3 index checks. Plan 78 passed both suites and the metadata-only replacement check on Acme Retail. Plan 79 passed both suites and verified instant-based freshness and replacement selection on Acme Retail. Plan 80 passed both suites and inspected the sanctioned Acme computation. Plan 81 verified the format ceiling, frozen schema compatibility, local reference bundle and Acme variants. Plan 82 preserved the existing descriptors and added a verified local catalog export. Plan 83 completed receipt-free plain and ADR migrations, confirmed the ambiguous and already-migrated bundles were unchanged, and verified a clean repeat.
 
 ## Surprises & Discoveries
+
+On 2026-12-02, `mina master-plan list` showed `0/0 (0%)` because Mina expects six registry cells per row and skipped the five-column rows. Adding the `Soft Deps` column exposes the completed child plans to the rollup.
 
 On the supplied Acme Retail bundle, okf v0.13.0.0 (e0dd9e3) prints `OK: 9 concepts (okf_version 0.3)`, while trust reports `unparseable stale_after 2026-12-31T00:00:00Z` for metrics/gross-margin. The existing graph already shows its legacy replacement relationship through a body link. Remove the duplicate body link in a temporary copy when testing the metadata-only edge.
 
